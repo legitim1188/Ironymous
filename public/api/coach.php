@@ -1,0 +1,181 @@
+<?php
+/**
+ * Ironymous Coach-Proxy.
+ *
+ * Leitet eine anonymisierte Trainingszusammenfassung an die Claude API weiter.
+ * Der API-Schlüssel liegt nur auf dem Server (config.local.php, beim Deploy aus einem GitHub-Secret erzeugt).
+ * Zugriff nur mit gültiger Sync-Kennung (Tresor-ID + Token), damit Fremde das Budget nicht verbrauchen.
+ *
+ * Anfrage (POST, JSON):
+ *   { "id": "<64 hex>", "token": "<64 hex>", "summary": "...", "messages": [{ "role": "user"|"assistant", "content": "..." }] }
+ * Antwort:
+ *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason" }], "budget": { "usedUsd", "limitUsd" } }
+ */
+
+declare(strict_types=1);
+
+require __DIR__ . '/_common.php';
+
+const MODEL = 'claude-opus-5-5';
+const PRICE_IN_PER_MTOK = 4.0;   // USD, Claude Opus 5.5
+const PRICE_OUT_PER_MTOK = 20.0;
+const MAX_SUMMARY_CHARS = 30_000;
+const MAX_MESSAGES = 20;
+const MAX_MESSAGE_CHARS = 4_000;
+const MAX_REQUESTS_PER_DAY = 60;
+
+if (PHP_VERSION_ID < 80100) {
+    fail(500, 'Der Coach braucht PHP 8.1 oder neuer (Server hat ' . PHP_VERSION . ').');
+}
+
+$config = is_file(__DIR__ . '/config.local.php') ? (array)(require __DIR__ . '/config.local.php') : [];
+$apiKey = (string)($config['anthropic_api_key'] ?? getenv('ANTHROPIC_API_KEY') ?: '');
+$limitUsd = (float)($config['monthly_budget_usd'] ?? 5.0);
+if ($apiKey === '') {
+    fail(503, 'Coach ist noch nicht eingerichtet (API-Schlüssel fehlt auf dem Server).');
+}
+
+$req = readRequest(200_000);
+if (checkVault($req) === null) {
+    fail(403, 'Bitte zuerst den Sync einrichten. Der Coach nutzt dieselbe Kennung.');
+}
+
+$summary = mb_substr(trim((string)($req['summary'] ?? '')), 0, MAX_SUMMARY_CHARS);
+$messages = [];
+foreach (array_slice((array)($req['messages'] ?? []), -MAX_MESSAGES) as $m) {
+    $role = ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+    $content = mb_substr(trim((string)($m['content'] ?? '')), 0, MAX_MESSAGE_CHARS);
+    if ($content !== '') {
+        $messages[] = ['role' => $role, 'content' => $content];
+    }
+}
+if ($messages === [] || $messages[0]['role'] !== 'user' || end($messages)['role'] !== 'user') {
+    fail(400, 'Keine Frage gefunden.');
+}
+
+// Budget und Tageslimit (gilt für den ganzen Server)
+$usageFile = dataDir() . '/_coach-usage-' . gmdate('Y-m') . '.json';
+$fh = fopen($usageFile, 'c+');
+if (!$fh || !flock($fh, LOCK_EX)) {
+    fail(500, 'Budget konnte nicht geprüft werden.');
+}
+$usage = json_decode((string)stream_get_contents($fh), true);
+if (!is_array($usage)) {
+    $usage = ['usd' => 0.0, 'days' => []];
+}
+$today = gmdate('Y-m-d');
+$todayCount = (int)($usage['days'][$today] ?? 0);
+if ($usage['usd'] >= $limitUsd) {
+    flock($fh, LOCK_UN);
+    fail(429, sprintf('Das Monatsbudget von %.2f $ für den Coach ist aufgebraucht.', $limitUsd));
+}
+if ($todayCount >= MAX_REQUESTS_PER_DAY) {
+    flock($fh, LOCK_UN);
+    fail(429, 'Für heute sind genug Coach-Fragen gestellt. Morgen geht es weiter.');
+}
+$usage['days'][$today] = $todayCount + 1;
+writeUsage($fh, $usage);
+flock($fh, LOCK_UN);
+
+require is_file(__DIR__ . '/vendor/autoload.php')
+    ? __DIR__ . '/vendor/autoload.php'
+    : __DIR__ . '/../../server/vendor/autoload.php'; // lokale Entwicklung
+
+$system = <<<TXT
+Du bist der Krafttrainings-Coach in der App Ironymous. Antworte auf Deutsch, knapp, freundlich und konkret.
+Du bekommst eine anonyme Zusammenfassung der letzten Trainings (Übungen, Sätze, Gewichte, Wiederholungen, RIR = Wiederholungen in Reserve) und den aktuellen Plan.
+Grundsätze: doppelte Progression (erst Wiederholungen bis zum oberen Ende, dann Gewicht erhöhen), sinnvolle Steigerungen (Grundübungen 2,5 kg, Isolationsübungen 1–2 kg),
+Deload um etwa 10 % nach mehreren Stagnationen, ausgewogenes Volumen pro Muskelgruppe. Gib keine medizinischen Diagnosen; bei Schmerzen rate zu ärztlicher Abklärung.
+Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung.
+Ohne konkrete Planänderung bleibt "proposals" leer. Das Feld "reply" ist deine Antwort an den Nutzer (Markdown erlaubt).
+TXT;
+
+$schema = [
+    'type' => 'object',
+    'properties' => [
+        'reply' => ['type' => 'string'],
+        'proposals' => [
+            'type' => 'array',
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'exercise' => ['type' => 'string'],
+                    'sets' => ['type' => 'integer'],
+                    'repMin' => ['type' => 'integer'],
+                    'repMax' => ['type' => 'integer'],
+                    'targetWeightKg' => ['type' => 'number'],
+                    'reason' => ['type' => 'string'],
+                ],
+                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason'],
+                'additionalProperties' => false,
+            ],
+        ],
+    ],
+    'required' => ['reply', 'proposals'],
+    'additionalProperties' => false,
+];
+
+// Die Zusammenfassung geht als erster Nutzer-Block mit
+$messages[0]['content'] = "Meine Trainingsdaten (anonym):\n\n" . ($summary !== '' ? $summary : '(noch keine Daten)')
+    . "\n\n---\n\n" . $messages[0]['content'];
+
+try {
+    $client = new \Anthropic\Client(
+        apiKey: $apiKey,
+        baseUrl: getenv('ANTHROPIC_BASE_URL') ?: null,
+    );
+    $response = $client->beta->messages->create(
+        maxTokens: 8000,
+        messages: $messages,
+        model: MODEL,
+        system: $system,
+        outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => $schema]],
+        fallbacks: 'default',
+        betas: ['server-side-fallback-2026-07-01'],
+    );
+} catch (\Throwable $e) {
+    error_log('Ironymous coach: ' . get_class($e) . ': ' . $e->getMessage());
+    fail(502, 'Der Coach ist gerade nicht erreichbar. Bitte später nochmal versuchen.');
+}
+
+// Kosten verbuchen
+$cost = ($response->usage->inputTokens * PRICE_IN_PER_MTOK + $response->usage->outputTokens * PRICE_OUT_PER_MTOK) / 1_000_000;
+$fh = fopen($usageFile, 'c+');
+if ($fh && flock($fh, LOCK_EX)) {
+    $usage = json_decode((string)stream_get_contents($fh), true) ?: ['usd' => 0.0, 'days' => []];
+    $usage['usd'] = round((float)$usage['usd'] + $cost, 6);
+    writeUsage($fh, $usage);
+    flock($fh, LOCK_UN);
+}
+
+if ($response->stopReason === 'refusal') {
+    fail(422, 'Dazu kann der Coach leider nichts sagen. Formuliere die Frage bitte anders.');
+}
+
+$text = '';
+foreach ($response->content as $block) {
+    if (($block->type ?? '') === 'text') {
+        $text .= $block->text;
+    }
+}
+$out = json_decode($text, true);
+if (!is_array($out) || !isset($out['reply'])) {
+    fail(502, $response->stopReason === 'max_tokens' ? 'Die Antwort war zu lang. Bitte enger fragen.' : 'Unerwartete Antwort vom Coach.');
+}
+
+echo json_encode([
+    'reply' => (string)$out['reply'],
+    'proposals' => array_values(array_filter((array)($out['proposals'] ?? []), 'is_array')),
+    'budget' => ['usedUsd' => round((float)$usage['usd'], 2), 'limitUsd' => $limitUsd],
+], JSON_UNESCAPED_UNICODE);
+
+/** @param resource $fh */
+function writeUsage($fh, array $usage): void
+{
+    // Nur die letzten 40 Tage behalten
+    $usage['days'] = array_slice($usage['days'] ?? [], -40, null, true);
+    ftruncate($fh, 0);
+    rewind($fh);
+    fwrite($fh, json_encode($usage));
+    fflush($fh);
+}

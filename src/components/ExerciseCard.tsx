@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addSet, deleteSet, getLastSetsForExercise } from '../db/repo'
+import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise } from '../db/repo'
+import { suggestNext } from '../lib/coach'
 import type { PlanExercise, SetEntry } from '../db/types'
 import Stepper from './Stepper'
 import Icon from './Icon'
@@ -20,10 +21,12 @@ const fmt = (n: number) => String(n).replace('.', ',')
 export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSetSaved }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
-  // Vorbelegen: eigener letzter Satz in diesem Training, sonst passender Satz vom letzten Mal, sonst Planziel
-  const ref = sets.at(-1) ?? last?.at(sets.length) ?? last?.at(-1)
-  const initialWeight = ref?.weightKg ?? target?.targetWeightKg ?? 0
-  const initialReps = ref?.reps ?? target?.repMin ?? 8
+  const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
+  const suggestion = history && suggestNext(history, target, exercise)
+  // Vorbelegen: eigener letzter Satz in diesem Training, sonst Vorschlag des Coachs, sonst Werte vom letzten Mal
+  const ref = sets.at(-1)
+  const initialWeight = ref?.weightKg ?? (suggestion && suggestion.kind !== 'start' ? suggestion.weightKg : undefined) ?? last?.at(0)?.weightKg ?? target?.targetWeightKg ?? 0
+  const initialReps = ref?.reps ?? suggestion?.reps ?? last?.at(0)?.reps ?? target?.repMin ?? 8
 
   const done = target && sets.length >= target.sets
 
@@ -43,6 +46,11 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
           Letztes Mal: {last.map((s) => `${fmt(s.weightKg)} kg × ${s.reps}`).join(' · ')}
         </p>
       )}
+      {suggestion && (
+        <p className={`coach-hint ${suggestion.kind}`}>
+          <strong>Coach:</strong> {suggestion.text}
+        </p>
+      )}
       {sets.length > 0 && (
         <ol className="sets">
           {sets.map((s, i) => (
@@ -59,7 +67,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
           ))}
         </ol>
       )}
-      {last !== undefined && (
+      {last !== undefined && history !== undefined && (
         <EntryForm
           key={sets.length === 0 ? 'first' : 'next'}
           initialWeight={initialWeight}
