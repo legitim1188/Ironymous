@@ -6,6 +6,7 @@ import type { Session } from '../db/types'
 import ExerciseCard from './ExerciseCard'
 import ExercisePicker from './ExercisePicker'
 import RestTimer from './RestTimer'
+import { requestSync } from '../sync/manager'
 
 export default function SessionView({ session }: { session: Session }) {
   const sets = useLiveQuery(() => getSessionSets(session.id), [session.id]) ?? []
@@ -25,6 +26,7 @@ export default function SessionView({ session }: { session: Session }) {
   async function finish() {
     if (!window.confirm('Training beenden?')) return
     await finishSession(session.id)
+    void requestSync()
   }
 
   return (

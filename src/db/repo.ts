@@ -159,3 +159,24 @@ export async function updatePlanExercise(
 export async function deletePlanExercise(id: string, db: IronymousDB = defaultDb) {
   await db.planExercises.update(id, { deleted: 1, updatedAt: now() })
 }
+
+// ---------- Verlauf bearbeiten ----------
+
+export async function updateSet(
+  setId: string,
+  changes: Partial<Pick<SetEntry, 'weightKg' | 'reps' | 'rir'>>,
+  db: IronymousDB = defaultDb,
+) {
+  if (changes.reps !== undefined && !(changes.reps > 0)) throw new Error('Ungültige Wiederholungen')
+  if (changes.weightKg !== undefined && !(changes.weightKg >= 0)) throw new Error('Ungültiges Gewicht')
+  await db.sets.update(setId, { ...changes, updatedAt: now() })
+}
+
+/** Löscht ein Training samt seiner Sätze (weich, damit der Sync die Löschung überträgt). */
+export async function deleteSession(sessionId: string, db: IronymousDB = defaultDb) {
+  await db.transaction('rw', db.sessions, db.sets, async () => {
+    const sets = await db.sets.where('sessionId').equals(sessionId).toArray()
+    await Promise.all(sets.map((s) => db.sets.update(s.id, { deleted: 1, updatedAt: now() })))
+    await db.sessions.update(sessionId, { deleted: 1, updatedAt: now() })
+  })
+}
