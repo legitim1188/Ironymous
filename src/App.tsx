@@ -6,14 +6,15 @@ import DataPage from './pages/DataPage'
 import PlansPage from './pages/PlansPage'
 import HistoryPage from './pages/HistoryPage'
 import { useIsDesktop } from './lib/useIsDesktop'
+import Icon, { type IconName } from './components/Icon'
 
-const NAV = [
-  { to: '/training', label: 'Training' },
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/verlauf', label: 'Verlauf' },
-  { to: '/plaene', label: 'Pläne' },
-  { to: '/uebungen', label: 'Übungen' },
-  { to: '/daten', label: 'Daten' },
+const NAV: { to: string; label: string; icon: IconName }[] = [
+  { to: '/training', label: 'Training', icon: 'training' },
+  { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { to: '/verlauf', label: 'Verlauf', icon: 'history' },
+  { to: '/plaene', label: 'Pläne', icon: 'plans' },
+  { to: '/uebungen', label: 'Übungen', icon: 'exercises' },
+  { to: '/daten', label: 'Daten', icon: 'data' },
 ]
 
 export default function App() {
@@ -21,10 +22,14 @@ export default function App() {
   return (
     <div className="shell">
       <nav className="nav" aria-label="Hauptnavigation">
-        <span className="brand">Ironymous</span>
+        <span className="brand">
+          <img src="/favicon.svg" alt="" width={28} height={28} />
+          Ironymous
+        </span>
         {NAV.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
-            {n.label}
+            <Icon name={n.icon} />
+            <span>{n.label}</span>
           </NavLink>
         ))}
       </nav>

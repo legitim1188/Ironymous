@@ -15,6 +15,7 @@ import {
 } from '../db/repo'
 import type { PlanDay, PlanExercise } from '../db/types'
 import ExercisePicker from '../components/ExercisePicker'
+import Icon from '../components/Icon'
 
 export default function PlansPage() {
   const plans = useLiveQuery(() => listPlans())
@@ -40,14 +41,20 @@ export default function PlansPage() {
       {plans?.map((plan) => (
         <article key={plan.id} className="card">
           <header className="card-head">
-            <button className="link plan-title" onClick={() => setOpenId(openId === plan.id ? null : plan.id)}>
+            <button
+              className="plan-title"
+              aria-expanded={openId === plan.id}
+              onClick={() => setOpenId(openId === plan.id ? null : plan.id)}
+            >
+              <Icon name="chevron" size={20} />
               <h3>{plan.name}</h3>
             </button>
             <button
-              className="link"
+              className="icon-button"
+              aria-label={`Plan ${plan.name} löschen`}
               onClick={() => window.confirm(`Plan „${plan.name}“ löschen?`) && deletePlan(plan.id)}
             >
-              Löschen
+              <Icon name="trash" size={18} />
             </button>
           </header>
           {openId === plan.id && <PlanEditor planId={plan.id} />}
@@ -141,8 +148,8 @@ function PlanExerciseRow({ pe, name }: { pe: PlanExercise; name: string }) {
       {num('repMin', 'Wdh. von')}
       {num('repMax', 'bis')}
       {num('restSeconds', 'Pause s', '4.5rem')}
-      <button className="link" onClick={() => deletePlanExercise(pe.id)}>
-        Entfernen
+      <button className="icon-button" aria-label={`${name} entfernen`} onClick={() => deletePlanExercise(pe.id)}>
+        <Icon name="x" size={18} />
       </button>
     </li>
   )

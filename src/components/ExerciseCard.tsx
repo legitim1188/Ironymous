@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import { addSet, deleteSet, getLastSetsForExercise } from '../db/repo'
 import type { PlanExercise, SetEntry } from '../db/types'
 import Stepper from './Stepper'
+import Icon from './Icon'
 
 interface Props {
   sessionId: string
@@ -31,8 +32,9 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
       <header className="card-head">
         <h3>{exercise?.name ?? '…'}</h3>
         {target && (
-          <span className="muted">
-            Ziel {target.sets} × {target.repMin}–{target.repMax}
+          <span className="pill">
+            {done && <Icon name="check" size={14} />}
+            {sets.length}/{target.sets} · {target.repMin}–{target.repMax} Wdh.
           </span>
         )}
       </header>
@@ -43,14 +45,15 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
       )}
       {sets.length > 0 && (
         <ol className="sets">
-          {sets.map((s) => (
+          {sets.map((s, i) => (
             <li key={s.id}>
-              <span>
+              <span className="set-no">{i + 1}</span>
+              <span className="set-val">
                 {fmt(s.weightKg)} kg × {s.reps}
                 {s.rir !== undefined && <span className="muted"> · RIR {s.rir}</span>}
               </span>
-              <button className="link" aria-label="Satz löschen" onClick={() => deleteSet(s.id)}>
-                Löschen
+              <button className="icon-button" aria-label={`Satz ${i + 1} löschen`} onClick={() => deleteSet(s.id)}>
+                <Icon name="x" size={18} />
               </button>
             </li>
           ))}
