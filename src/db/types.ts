@@ -61,6 +61,8 @@ export interface Session extends SyncFields {
   endedAt?: number
   /** leer bei freiem Training */
   planDayId?: string
+  /** Reihenfolge der Übungen in diesem Training */
+  exerciseIds: string[]
 }
 
 export interface SetEntry extends SyncFields {
