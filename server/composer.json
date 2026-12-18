@@ -1,0 +1,20 @@
+{
+    "name": "ironymous/server",
+    "description": "Serverteil von Ironymous: Coach-Proxy zur Claude API",
+    "type": "project",
+    "require": {
+        "php": "^8.1",
+        "anthropic-ai/sdk": "^1.22",
+        "guzzlehttp/guzzle": "^7"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true
+        },
+        "platform": {
+            "php": "8.1.0"
+        }
+    }
+}

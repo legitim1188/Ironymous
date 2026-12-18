@@ -1,0 +1,211 @@
+import type { Equipment, Exercise, MuscleGroup, Plan, PlanDay, PlanExercise, Session, SetEntry } from '../db/types'
+
+/**
+ * Regel-Coach (läuft komplett auf dem Gerät).
+ * Doppelte Progression: erst Wiederholungen bis zum oberen Ende der Spanne steigern,
+ * dann das Gewicht erhöhen und wieder am unteren Ende anfangen.
+ * Nach drei Trainings ohne Fortschritt schlägt er einen Deload um etwa 10 % vor.
+ */
+
+export type SuggestionKind = 'start' | 'steigern' | 'wiederholungen' | 'halten' | 'deload'
+
+export interface Suggestion {
+  kind: SuggestionKind
+  weightKg: number
+  reps: number
+  text: string
+}
+
+export interface Target {
+  sets: number
+  repMin: number
+  repMax: number
+  targetWeightKg?: number
+}
+
+const ISOLATION: MuscleGroup[] = ['Bizeps', 'Trizeps', 'Waden', 'Bauch']
+
+/** Sinnvolle Gewichtssteigerung für eine Übung. */
+export function increment(equipment?: Equipment, muscleGroup?: MuscleGroup): number {
+  if (equipment === 'Körpergewicht') return 0
+  if (equipment === 'Kurzhantel') return 2
+  if (equipment === 'Kabelzug' || (muscleGroup && ISOLATION.includes(muscleGroup))) return 1.25
+  return 2.5
+}
+
+const roundTo = (value: number, step: number) => Math.round(value / step) * step
+const fmt = (n: number) => n.toLocaleString('de-DE')
+
+const working = (sets: SetEntry[]) => sets.filter((s) => !s.warmup && s.reps > 0)
+
+function topWeight(sets: SetEntry[]): number {
+  return sets.reduce((m, s) => Math.max(m, s.weightKg), 0)
+}
+
+/**
+ * Vorschlag für das nächste Training einer Übung.
+ * @param history Arbeitssätze der letzten Trainings, älteste zuerst (ein Array pro Training)
+ */
+export function suggestNext(
+  history: SetEntry[][],
+  target?: Target,
+  exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'>,
+): Suggestion {
+  const repMin = target?.repMin ?? 8
+  const repMax = target?.repMax ?? 12
+  const sessions = history.map(working).filter((s) => s.length > 0)
+  const last = sessions.at(-1)
+
+  if (!last) {
+    const w = target?.targetWeightKg ?? 0
+    return {
+      kind: 'start',
+      weightKg: w,
+      reps: repMin,
+      text: w > 0 ? `Start mit ${fmt(w)} kg × ${repMin}` : `Starte leicht und finde dein Gewicht für ${repMin}–${repMax} Wdh.`,
+    }
+  }
+
+  const inc = increment(exercise?.equipment, exercise?.muscleGroup)
+  const top = topWeight(last)
+  const atTop = last.filter((s) => s.weightKg === top)
+  const neededSets = target?.sets ?? atTop.length
+  const minReps = Math.min(...atTop.map((s) => s.reps))
+  const rirs = atTop.map((s) => s.rir).filter((r): r is number => r !== undefined)
+  const easy = rirs.length > 0 && Math.min(...rirs) >= 3
+
+  // Körpergewicht: nur Wiederholungen steigern
+  if (inc === 0) {
+    const reps = Math.max(minReps + 1, repMin)
+    return { kind: 'wiederholungen', weightKg: top, reps, text: `${reps} Wdh. pro Satz anpeilen` }
+  }
+
+  // Alle Sätze am oberen Ende geschafft: Gewicht hoch
+  if (atTop.length >= neededSets && minReps >= repMax) {
+    const step = easy ? inc * 2 : inc
+    const w = top + step
+    return {
+      kind: 'steigern',
+      weightKg: w,
+      reps: repMin,
+      text: `${fmt(w)} kg × ${repMin}: alle Sätze mit ${repMax}+ Wdh. geschafft${easy ? ', noch viel Reserve' : ''}`,
+    }
+  }
+
+  // Stagnation: drei Trainings mit gleichem Gewicht und ohne mehr Wiederholungen
+  const recent = sessions.slice(-3)
+  if (recent.length === 3) {
+    const tops = recent.map(topWeight)
+    const repsAtTop = recent.map((s, i) => s.filter((x) => x.weightKg === tops[i]).reduce((sum, x) => sum + x.reps, 0))
+    const sameWeight = tops.every((t) => t === tops[0])
+    const noGain = repsAtTop[2] <= repsAtTop[0]
+    if (sameWeight && noGain) {
+      const w = Math.max(inc, roundTo(top * 0.9, inc))
+      return {
+        kind: 'deload',
+        weightKg: w,
+        reps: repMax,
+        text: `Deload: ${fmt(w)} kg × ${repMax}, seit 3 Trainings kein Fortschritt`,
+      }
+    }
+  }
+
+  // Unter der Spanne und am Limit: Gewicht halten
+  if (minReps < repMin) {
+    return { kind: 'halten', weightKg: top, reps: repMin, text: `${fmt(top)} kg halten, Ziel ${repMin} Wdh. in jedem Satz` }
+  }
+
+  const reps = Math.min(repMax, minReps + 1)
+  return {
+    kind: 'wiederholungen',
+    weightKg: top,
+    reps,
+    text: `${fmt(top)} kg × ${reps}: eine Wiederholung mehr als letztes Mal`,
+  }
+}
+
+/** Gruppiert Sätze einer Übung nach Training, älteste zuerst, höchstens `limit` Trainings. */
+export function groupBySession(sets: SetEntry[], limit = 5): SetEntry[][] {
+  const bySession = new Map<string, SetEntry[]>()
+  for (const s of [...sets].sort((a, b) => a.createdAt - b.createdAt)) {
+    const list = bySession.get(s.sessionId) ?? []
+    list.push(s)
+    bySession.set(s.sessionId, list)
+  }
+  return [...bySession.values()].slice(-limit)
+}
+
+// ---------- Anonyme Zusammenfassung für den KI-Coach ----------
+
+export interface CoachData {
+  exercises: Exercise[]
+  sessions: Session[]
+  sets: SetEntry[]
+  plans: Plan[]
+  planDays: PlanDay[]
+  planExercises: PlanExercise[]
+}
+
+const day = (ms: number) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
+
+/**
+ * Baut eine kompakte Text-Zusammenfassung ohne IDs, Namen oder Konten.
+ * Enthält nur Übungen, Gewichte, Wiederholungen, Daten und den Plan.
+ */
+export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): string {
+  const alive = <T extends { deleted: 0 | 1 }>(rows: T[]) => rows.filter((r) => !r.deleted)
+  const exById = new Map(alive(data.exercises).map((e) => [e.id, e]))
+  const since = now - weeks * 7 * 86_400_000
+  const sessions = alive(data.sessions).filter((s) => s.endedAt && s.startedAt >= since)
+  const sessionIds = new Set(sessions.map((s) => s.id))
+  const sets = alive(data.sets).filter((s) => sessionIds.has(s.sessionId) && !s.warmup)
+  const lines: string[] = []
+
+  lines.push(`Heute: ${day(now)}. Trainings in den letzten ${weeks} Wochen: ${sessions.length}.`)
+
+  // Plan
+  const plans = alive(data.plans).filter((p) => p.active)
+  const days = alive(data.planDays)
+  const pes = alive(data.planExercises)
+  for (const plan of plans) {
+    lines.push('', `Plan "${plan.name}":`)
+    for (const d of days.filter((x) => x.planId === plan.id).sort((a, b) => a.order - b.order)) {
+      const items = pes
+        .filter((pe) => pe.planDayId === d.id)
+        .sort((a, b) => a.order - b.order)
+        .map((pe) => {
+          const name = exById.get(pe.exerciseId)?.name ?? '?'
+          const w = pe.targetWeightKg ? `, Ziel ${fmt(pe.targetWeightKg)} kg` : ''
+          return `${name} ${pe.sets}×${pe.repMin}–${pe.repMax}${w}`
+        })
+      lines.push(`- ${d.name}: ${items.join('; ') || '(leer)'}`)
+    }
+  }
+
+  // Verlauf je Übung
+  const byExercise = new Map<string, SetEntry[]>()
+  for (const s of sets) byExercise.set(s.exerciseId, [...(byExercise.get(s.exerciseId) ?? []), s])
+  const sessionStart = new Map(sessions.map((s) => [s.id, s.startedAt]))
+  const ordered = [...byExercise.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 30)
+
+  if (ordered.length > 0) lines.push('', 'Verlauf (Gewicht×Wdh., RIR in Klammern), Regel-Coach-Vorschlag:')
+  for (const [exerciseId, exSets] of ordered) {
+    const ex = exById.get(exerciseId)
+    if (!ex) continue
+    const groups = groupBySession(exSets, 5)
+    const parts = groups.map((g) => {
+      const date = day(sessionStart.get(g[0].sessionId) ?? g[0].createdAt)
+      const setsText = g
+        .sort((a, b) => a.setNumber - b.setNumber)
+        .map((s) => `${fmt(s.weightKg)}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`)
+        .join(', ')
+      return `${date}: ${setsText}`
+    })
+    const pe = pes.find((p) => p.exerciseId === exerciseId)
+    const sug = suggestNext(groups, pe, ex)
+    lines.push(`- ${ex.name} [${ex.muscleGroup}, ${ex.equipment}]: ${parts.join(' | ')} → ${sug.text}`)
+  }
+  return lines.join('\n')
+}

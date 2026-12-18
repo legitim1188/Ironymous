@@ -1,4 +1,5 @@
 import { db as defaultDb, newId, type IronymousDB } from './db'
+import { groupBySession } from '../lib/coach'
 import type { Plan, PlanDay, PlanExercise, Session, SetEntry } from './types'
 
 const now = () => Date.now()
@@ -90,6 +91,19 @@ export async function getLastSetsForExercise(
   if (sets.length === 0) return []
   const lastSessionId = sets.sort((a, b) => b.createdAt - a.createdAt)[0].sessionId
   return sets.filter((s) => s.sessionId === lastSessionId).sort((a, b) => a.setNumber - b.setNumber)
+}
+
+/** Arbeitssätze der letzten Trainings einer Übung (älteste zuerst), für den Regel-Coach. */
+export async function getExerciseHistory(
+  exerciseId: string,
+  excludeSessionId?: string,
+  limit = 4,
+  db: IronymousDB = defaultDb,
+): Promise<SetEntry[][]> {
+  const sets = alive(await db.sets.where('exerciseId').equals(exerciseId).toArray()).filter(
+    (s) => s.sessionId !== excludeSessionId && !s.warmup,
+  )
+  return groupBySession(sets, limit)
 }
 
 // ---------- Pläne ----------

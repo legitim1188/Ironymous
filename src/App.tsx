@@ -5,6 +5,7 @@ import ExercisesPage from './pages/ExercisesPage'
 import DataPage from './pages/DataPage'
 import PlansPage from './pages/PlansPage'
 import HistoryPage from './pages/HistoryPage'
+import CoachPage from './pages/CoachPage'
 import { useIsDesktop } from './lib/useIsDesktop'
 
 const NAV = [
@@ -12,7 +13,9 @@ const NAV = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/verlauf', label: 'Verlauf' },
   { to: '/plaene', label: 'Pläne' },
-  { to: '/uebungen', label: 'Übungen' },
+  { to: '/coach', label: 'Coach' },
+  // Übungsverwaltung ist Laptop-Sache, auf dem iPhone bleibt die Leiste übersichtlich
+  { to: '/uebungen', label: 'Übungen', desktopOnly: true },
   { to: '/daten', label: 'Daten' },
 ]
 
@@ -23,7 +26,11 @@ export default function App() {
       <nav className="nav" aria-label="Hauptnavigation">
         <span className="brand">Ironymous</span>
         {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+          <NavLink
+            key={n.to}
+            to={n.to}
+            className={({ isActive }) => `nav-link${isActive ? ' active' : ''}${n.desktopOnly ? ' desktop-only' : ''}`}
+          >
             {n.label}
           </NavLink>
         ))}
@@ -36,6 +43,7 @@ export default function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/verlauf" element={<HistoryPage />} />
           <Route path="/plaene" element={<PlansPage />} />
+          <Route path="/coach" element={<CoachPage />} />
           <Route path="/uebungen" element={<ExercisesPage />} />
           <Route path="/daten" element={<DataPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

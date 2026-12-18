@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
 import { exerciseHistory, personalRecords, weeklySummary } from '../lib/stats'
+import { groupBySession, suggestNext } from '../lib/coach'
 
 const ACCENT = '#22c55e'
 const SECOND = '#60a5fa'
@@ -17,9 +18,21 @@ export default function DashboardPage() {
     sessions: (await db.sessions.toArray()).filter((s) => !s.deleted && s.endedAt),
     sets: (await db.sets.toArray()).filter((s) => !s.deleted),
     exercises: (await db.exercises.toArray()).filter((e) => !e.deleted),
+    planExercises: (await db.planExercises.toArray()).filter((p) => !p.deleted),
   }))
   const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets) : []), [data])
   const records = useMemo(() => (data ? personalRecords(data.exercises, data.sessions, data.sets) : []), [data])
+  const suggestions = useMemo(() => {
+    const map = new Map<string, string>()
+    if (!data) return map
+    const done = new Set(data.sessions.map((x) => x.id))
+    for (const r of records) {
+      const sets = data.sets.filter((x) => x.exerciseId === r.exercise.id && done.has(x.sessionId) && !x.warmup)
+      const target = data.planExercises.find((p) => p.exerciseId === r.exercise.id)
+      map.set(r.exercise.id, suggestNext(groupBySession(sets, 4), target, r.exercise).text)
+    }
+    return map
+  }, [data, records])
   const [picked, setPicked] = useState<string>('')
   const exerciseId = picked || records[0]?.exercise.id || ''
   const history = useMemo(
@@ -119,6 +132,7 @@ export default function DashboardPage() {
               <th>Geschätztes 1RM</th>
               <th>Datum</th>
               <th>Trend</th>
+              <th>Coach: nächstes Training</th>
             </tr>
           </thead>
           <tbody>
@@ -133,6 +147,7 @@ export default function DashboardPage() {
                 <td className={r.trendPct === undefined ? 'muted' : r.trendPct >= 0 ? 'up' : 'down'}>
                   {r.trendPct === undefined ? '–' : `${r.trendPct > 0 ? '+' : ''}${r.trendPct.toLocaleString('de-DE')} %`}
                 </td>
+                <td className="small">{suggestions.get(r.exercise.id)}</td>
               </tr>
             ))}
           </tbody>

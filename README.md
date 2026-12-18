@@ -32,3 +32,11 @@ npm run build    # Produktions-Build inkl. Service Worker
 | 2 | Verschlüsselter Sync, Dashboard und Verwaltung auf dem Laptop | erledigt |
 | 3 | Regel-Coach und KI-Coach (Claude API, anonymisiert) | offen |
 | 4 | Ausbau: Import, weitere Geräte | offen |
+
+## Coach (Phase 3)
+
+- **Regel-Coach** (auf dem Gerät): doppelte Progression. Sind alle Sätze am oberen Ende der Spanne, schlägt er mehr Gewicht vor, nach drei Trainings ohne Fortschritt einen Deload um etwa 10 %. Sichtbar im Training und im Dashboard.
+- **KI-Coach** (Seite „Coach“): schickt eine anonyme Text-Zusammenfassung (Übungen, Gewichte, Wiederholungen, Plan, keine IDs) an `public/api/coach.php`. Der Proxy ruft die Claude API (Claude Opus 5.5) mit dem offiziellen PHP-SDK auf. Planvorschläge lassen sich per „Übernehmen“ in den Plan schreiben.
+- Zugang nur mit gültiger Sync-Kennung. Monatsbudget (Standard 5 $) und 60 Fragen pro Tag als Obergrenze.
+- Der API-Schlüssel kommt aus dem Repo-Secret `ANTHROPIC_API_KEY` und wird beim Deploy in `api/config.local.php` geschrieben (nie im Repo). Optional: Repo-Variable `COACH_BUDGET_USD`.
+- Lokal testen: `cd server && composer install`, dann `ANTHROPIC_API_KEY=… php -S 127.0.0.1:8099 -t public` und `npm run dev`.
