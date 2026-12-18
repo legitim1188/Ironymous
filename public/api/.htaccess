@@ -1,3 +1,9 @@
 # API nicht über die App-Weiterleitung schicken
 RewriteEngine Off
 Options -Indexes
+
+# Interne Dateien nie ausliefern
+<FilesMatch "^(_common\.php|config\.local\.php|composer\.(json|lock))$">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 ^/api/(vendor|data)(/|$)
