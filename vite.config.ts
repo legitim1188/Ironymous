@@ -22,6 +22,10 @@ export default defineConfig({
       },
     }),
   ],
+  server: {
+    // Für lokale Tests: php -S 127.0.0.1:8099 -t public
+    proxy: { '/api': 'http://127.0.0.1:8099' },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],

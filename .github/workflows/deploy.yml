@@ -25,3 +25,9 @@ jobs:
           protocol: ftps
           local-dir: ./dist/
           server-dir: public_html/ironymous/
+          # Die verschlüsselten Sync-Daten auf dem Server nie anfassen
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            api/data/**

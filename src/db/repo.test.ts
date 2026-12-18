@@ -86,3 +86,17 @@ describe('Training nach Plan', () => {
     expect(s.planDayId).toBe(day.id)
   })
 })
+
+describe('Verlauf bearbeiten', () => {
+  it('korrigiert Sätze und löscht ganze Trainings', async () => {
+    const { updateSet, deleteSession } = await import('./repo')
+    const s = await startSession(undefined, db)
+    const set = await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 80, reps: 8 }, db)
+    await updateSet(set.id, { weightKg: 82.5 }, db)
+    expect((await db.sets.get(set.id))!.weightKg).toBe(82.5)
+    await expect(updateSet(set.id, { reps: 0 }, db)).rejects.toThrow()
+    await deleteSession(s.id, db)
+    expect((await db.sessions.get(s.id))!.deleted).toBe(1)
+    expect(await getSessionSets(s.id, db)).toHaveLength(0)
+  })
+})

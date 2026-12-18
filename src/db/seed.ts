@@ -69,3 +69,19 @@ export const SEED_EXERCISES: Seed[] = [
   e('Cable Crunch', 'Bauch', 'Kabelzug'),
   e('Plank', 'Bauch', 'Körpergewicht'),
 ]
+
+/**
+ * Feste ID je Standardübung, damit iPhone und Laptop beim Sync dieselben Übungen erkennen
+ * und der Katalog nicht doppelt erscheint.
+ */
+export function seedId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+  return `seed-${slug}`
+}

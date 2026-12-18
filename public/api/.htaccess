@@ -1,0 +1,3 @@
+# API nicht über die App-Weiterleitung schicken
+RewriteEngine Off
+Options -Indexes

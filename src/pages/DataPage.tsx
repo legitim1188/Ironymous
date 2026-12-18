@@ -1,4 +1,5 @@
 import { db } from '../db/db'
+import SyncPanel from '../components/SyncPanel'
 
 export default function DataPage() {
   async function exportJson() {
@@ -21,8 +22,9 @@ export default function DataPage() {
   }
 
   async function wipe() {
-    if (!window.confirm('Wirklich alle Trainingsdaten auf diesem Gerät löschen?')) return
+    if (!window.confirm('Wirklich alle Trainingsdaten auf diesem Gerät löschen? Der Sync wird dabei getrennt, die verschlüsselte Kopie auf dem Server bleibt.')) return
     await db.delete()
+    localStorage.removeItem('ironymous.sync')
     window.location.reload()
   }
 
@@ -30,9 +32,9 @@ export default function DataPage() {
     <section>
       <h1>Daten</h1>
       <p>
-        Alle Daten liegen nur auf diesem Gerät. Es gibt kein Konto, keinen Namen und keine E-Mail-Adresse. Die
-        verschlüsselte Synchronisation zwischen iPhone und Laptop folgt in Phase 2.
+        Alle Daten liegen auf deinen Geräten. Es gibt kein Konto, keinen Namen und keine E-Mail-Adresse.
       </p>
+      <SyncPanel />
       <div className="stack">
         <button onClick={exportJson}>Alle Daten exportieren (JSON)</button>
         <button className="danger" onClick={wipe}>
