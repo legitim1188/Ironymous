@@ -23,6 +23,9 @@ jobs:
       - name: Coach-Dateien bereitstellen
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          COACH_GATEWAY_URL: ${{ vars.COACH_GATEWAY_URL }}
+          COACH_GATEWAY_KEY: ${{ secrets.COACH_GATEWAY_KEY }}
+          COACH_MODEL: ${{ vars.COACH_MODEL }}
           COACH_BUDGET_USD: ${{ vars.COACH_BUDGET_USD }}
         run: |
           cp -r server/vendor dist/api/vendor
@@ -31,7 +34,7 @@ jobs:
           find dist/api/vendor/standard-webhooks/standard-webhooks/libraries -mindepth 1 -maxdepth 1 ! -name php -exec rm -rf {} +
           find dist/api/vendor -type f \( -name '*.md' -o -name 'phpunit*' -o -name '.php-cs-fixer*' \) -delete
           # Schlüssel nur auf dem Server, nie im Repo
-          php -r 'file_put_contents("dist/api/config.local.php", "<?php\nreturn " . var_export(["anthropic_api_key" => getenv("ANTHROPIC_API_KEY") ?: "", "monthly_budget_usd" => (float)(getenv("COACH_BUDGET_USD") ?: 5)], true) . ";\n");'
+          php -r '$c = []; foreach (["anthropic_api_key" => "ANTHROPIC_API_KEY", "gateway_url" => "COACH_GATEWAY_URL", "gateway_key" => "COACH_GATEWAY_KEY", "model" => "COACH_MODEL"] as $k => $e) { $c[$k] = trim((string) getenv($e)); } $c["monthly_budget_usd"] = (float) (getenv("COACH_BUDGET_USD") ?: 5); file_put_contents("dist/api/config.local.php", "<?php\nreturn " . var_export($c, true) . ";\n");'
           echo "Dateien im Upload: $(find dist -type f | wc -l)"
       - name: Upload auf ironymous.fit-femme.eu
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
