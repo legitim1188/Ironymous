@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import { deleteSession, deleteSet, updateSet } from '../db/repo'
 import type { Session, SetEntry } from '../db/types'
 import { volume } from '../lib/progress'
+import Icon from '../components/Icon'
 
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -28,13 +29,19 @@ export default function HistoryPage() {
         const minutes = s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0
         return (
           <article key={s.id} className="card">
-            <button className="link row-toggle" onClick={() => setOpen(open === s.id ? null : s.id)}>
-              <span>
-                <strong>{fmtDate(s.startedAt)}</strong> · {(s.planDayId && data.days.get(s.planDayId)) || 'Freies Training'}
+            <button
+              className="row-toggle"
+              aria-expanded={open === s.id}
+              onClick={() => setOpen(open === s.id ? null : s.id)}
+            >
+              <span className="row-toggle-main">
+                <strong>{(s.planDayId && data.days.get(s.planDayId)) || 'Freies Training'}</strong>
+                <span className="muted small">{fmtDate(s.startedAt)}</span>
               </span>
-              <span className="muted small">
+              <span className="row-toggle-meta muted small">
                 {sets.length} Sätze · {volume(sets).toLocaleString('de-DE')} kg · {minutes} min
               </span>
+              <Icon name="chevron" size={20} />
             </button>
             {open === s.id && <SessionDetail session={s} sets={sets} names={data.names} />}
           </article>
@@ -96,8 +103,8 @@ function SetRow({ set, index }: { set: SetEntry; index: number }) {
       </td>
       <td className="muted">{set.rir !== undefined ? `RIR ${set.rir}` : ''}</td>
       <td>
-        <button className="link" onClick={() => deleteSet(set.id)}>
-          Löschen
+        <button className="icon-button" aria-label={`Satz ${index} löschen`} onClick={() => deleteSet(set.id)}>
+          <Icon name="x" size={18} />
         </button>
       </td>
     </tr>

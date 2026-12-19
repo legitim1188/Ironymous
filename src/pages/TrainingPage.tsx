@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { getActiveSession, getPlanDays, listPlans, startSession } from '../db/repo'
 import SessionView from '../components/SessionView'
+import Icon from '../components/Icon'
 
 export default function TrainingPage() {
   const active = useLiveQuery(async () => (await getActiveSession()) ?? null)
@@ -21,6 +22,7 @@ export default function TrainingPage() {
     <section>
       <h1>Training</h1>
       <button className="big-button" onClick={() => startSession()}>
+        <Icon name="play" />
         Freies Training starten
       </button>
 
@@ -28,8 +30,12 @@ export default function TrainingPage() {
       {plans && plans.some((p) => p.days.length) ? (
         plans.map(({ plan, days }) =>
           days.map((day) => (
-            <button key={day.id} className="big-button secondary" onClick={() => startSession(day.id)}>
-              {plan.name}: {day.name}
+            <button key={day.id} className="day-button" onClick={() => startSession(day.id)}>
+              <span>
+                <span className="day-button-plan">{plan.name}</span>
+                <span className="day-button-name">{day.name}</span>
+              </span>
+              <Icon name="chevron" />
             </button>
           )),
         )

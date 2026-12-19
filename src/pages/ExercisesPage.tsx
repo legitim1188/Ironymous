@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, newId } from '../db/db'
 import type { Equipment, MuscleGroup } from '../db/types'
+import Icon from '../components/Icon'
 
 const GROUPS: MuscleGroup[] = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']
 const EQUIPMENT: Equipment[] = ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']
@@ -61,8 +62,8 @@ export default function ExercisesPage() {
                   <span>{e.name}</span>
                   <span className="muted">{e.equipment}</span>
                   {e.custom ? (
-                    <button className="link" onClick={() => remove(e.id)}>
-                      Entfernen
+                    <button className="icon-button" aria-label={`${e.name} entfernen`} onClick={() => remove(e.id)}>
+                      <Icon name="x" size={18} />
                     </button>
                   ) : null}
                 </li>

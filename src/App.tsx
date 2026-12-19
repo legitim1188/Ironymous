@@ -7,16 +7,17 @@ import PlansPage from './pages/PlansPage'
 import HistoryPage from './pages/HistoryPage'
 import CoachPage from './pages/CoachPage'
 import { useIsDesktop } from './lib/useIsDesktop'
+import Icon, { type IconName } from './components/Icon'
 
-const NAV = [
-  { to: '/training', label: 'Training' },
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/verlauf', label: 'Verlauf' },
-  { to: '/plaene', label: 'Pläne' },
-  { to: '/coach', label: 'Coach' },
+const NAV: { to: string; label: string; icon: IconName; desktopOnly?: boolean }[] = [
+  { to: '/training', label: 'Training', icon: 'training' },
+  { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { to: '/verlauf', label: 'Verlauf', icon: 'history' },
+  { to: '/plaene', label: 'Pläne', icon: 'plans' },
+  { to: '/coach', label: 'Coach', icon: 'coach' },
   // Übungsverwaltung ist Laptop-Sache, auf dem iPhone bleibt die Leiste übersichtlich
-  { to: '/uebungen', label: 'Übungen', desktopOnly: true },
-  { to: '/daten', label: 'Daten' },
+  { to: '/uebungen', label: 'Übungen', icon: 'exercises', desktopOnly: true },
+  { to: '/daten', label: 'Daten', icon: 'data' },
 ]
 
 export default function App() {
@@ -24,14 +25,18 @@ export default function App() {
   return (
     <div className="shell">
       <nav className="nav" aria-label="Hauptnavigation">
-        <span className="brand">Ironymous</span>
+        <span className="brand">
+          <img src="/favicon.svg" alt="" width={28} height={28} />
+          Ironymous
+        </span>
         {NAV.map((n) => (
           <NavLink
             key={n.to}
             to={n.to}
             className={({ isActive }) => `nav-link${isActive ? ' active' : ''}${n.desktopOnly ? ' desktop-only' : ''}`}
           >
-            {n.label}
+            <Icon name={n.icon} />
+            <span>{n.label}</span>
           </NavLink>
         ))}
       </nav>

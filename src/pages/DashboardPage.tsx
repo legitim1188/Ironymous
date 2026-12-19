@@ -6,10 +6,11 @@ import { db } from '../db/db'
 import { exerciseHistory, personalRecords, weeklySummary } from '../lib/stats'
 import { groupBySession, suggestNext } from '../lib/coach'
 
-const ACCENT = '#22c55e'
-const SECOND = '#60a5fa'
-const GRID = '#374151'
-const AXIS = '#9ca3af'
+const ACCENT = '#3ddc84'
+const SECOND = '#6ea8ff'
+const GRID = '#262b33'
+const AXIS = '#8b93a1'
+const TOOLTIP = { background: '#1c2027', border: '1px solid #353b45', borderRadius: 10 }
 const dateShort = (ms: number) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
 const kg = (n: number) => `${n.toLocaleString('de-DE')} kg`
 
@@ -77,11 +78,12 @@ export default function DashboardPage() {
             <XAxis dataKey="start" tickFormatter={dateShort} stroke={AXIS} fontSize={12} />
             <YAxis allowDecimals={false} stroke={AXIS} fontSize={12} />
             <Tooltip
-              contentStyle={{ background: '#1f2937', border: `1px solid ${GRID}` }}
+              cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+              contentStyle={TOOLTIP}
               labelFormatter={(v) => `Woche ab ${dateShort(Number(v))}`}
               formatter={(v, name) => (name === 'sessions' ? [v, 'Trainings'] : [kg(Number(v)), 'Volumen'])}
             />
-            <Bar dataKey="sessions" fill={ACCENT} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="sessions" fill={ACCENT} radius={[6, 6, 0, 0]} maxBarSize={36} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -110,7 +112,7 @@ export default function DashboardPage() {
               <XAxis dataKey="date" tickFormatter={dateShort} stroke={AXIS} fontSize={12} />
               <YAxis stroke={AXIS} fontSize={12} domain={['auto', 'auto']} unit=" kg" width={70} />
               <Tooltip
-                contentStyle={{ background: '#1f2937', border: `1px solid ${GRID}` }}
+                contentStyle={TOOLTIP}
                 labelFormatter={(v) => dateShort(Number(v))}
                 formatter={(v, name) => [kg(Number(v)), name === 'e1rm' ? 'Geschätztes 1RM' : 'Schwerstes Gewicht']}
               />
