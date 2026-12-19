@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { generateCode } from '../sync/crypto'
 import { connect, loadConfig, saveConfig } from '../sync/sync'
 import { getStatus, requestSync, subscribe } from '../sync/manager'
+import { confirmDialog } from '../ui/overlay'
 
 const time = (ms?: number) =>
   ms ? new Date(ms).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie'
@@ -104,9 +105,15 @@ export default function SyncPanel() {
       <button
         className="link"
         style={{ marginTop: '1rem' }}
-        onClick={() =>
-          window.confirm('Sync auf diesem Gerät beenden? Die Daten bleiben auf dem Gerät erhalten.') && saveConfig(null)
-        }
+        onClick={async () => {
+          const ok = await confirmDialog({
+            title: 'Sync beenden?',
+            message: 'Die Daten bleiben auf diesem Gerät erhalten. Zum erneuten Verbinden brauchst du den Code.',
+            confirmLabel: 'Sync beenden',
+            danger: true,
+          })
+          if (ok) saveConfig(null)
+        }}
       >
         Sync auf diesem Gerät beenden
       </button>

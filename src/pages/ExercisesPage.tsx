@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, newId } from '../db/db'
 import type { Equipment, MuscleGroup } from '../db/types'
 import Icon from '../components/Icon'
+import { showToast } from '../ui/overlay'
 
 const GROUPS: MuscleGroup[] = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']
 const EQUIPMENT: Equipment[] = ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']
@@ -31,6 +32,7 @@ export default function ExercisesPage() {
 
   async function remove(id: string) {
     await db.exercises.update(id, { deleted: 1, updatedAt: Date.now() })
+    showToast('Übung entfernt', { label: 'Rückgängig', run: () => void db.exercises.update(id, { deleted: 0, updatedAt: Date.now() }) })
   }
 
   return (

@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { deleteSession, deleteSet, updateSet } from '../db/repo'
+import { deleteSession, deleteSet, restoreSet, updateSet } from '../db/repo'
+import { confirmDialog, showToast } from '../ui/overlay'
+import { EmptyState, Skeleton } from '../ui/Skeleton'
+import { Link } from 'react-router-dom'
 import type { Session, SetEntry } from '../db/types'
 import { volume } from '../lib/progress'
 import Icon from '../components/Icon'
@@ -18,12 +21,17 @@ export default function HistoryPage() {
     return { sessions, sets, days, names }
   })
   const [open, setOpen] = useState<string | null>(null)
-  if (!data) return null
+  if (!data) return <Skeleton rows={5} />
 
   return (
     <section>
       <h1>Verlauf</h1>
-      {data.sessions.length === 0 && <p className="muted">Noch keine abgeschlossenen Trainings.</p>}
+      {data.sessions.length === 0 && (
+        <EmptyState icon="history" title="Noch keine Trainings">
+          Sobald du ein Training beendest, erscheint es hier. Du kannst Sätze nachträglich korrigieren.{' '}
+          <Link to="/training">Training starten</Link>
+        </EmptyState>
+      )}
       {data.sessions.map((s) => {
         const sets = data.sets.filter((x) => x.sessionId === s.id)
         const minutes = s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0
@@ -74,7 +82,15 @@ function SessionDetail({ session, sets, names }: { session: Session; sets: SetEn
       ))}
       <button
         className="danger"
-        onClick={() => window.confirm('Dieses Training mit allen Sätzen löschen?') && deleteSession(session.id)}
+        onClick={async () => {
+          const ok = await confirmDialog({
+            title: 'Training löschen?',
+            message: 'Das Training wird mit allen Sätzen gelöscht, auch auf deinen anderen Geräten.',
+            confirmLabel: 'Löschen',
+            danger: true,
+          })
+          if (ok) await deleteSession(session.id)
+        }}
       >
         Training löschen
       </button>
@@ -103,7 +119,10 @@ function SetRow({ set, index }: { set: SetEntry; index: number }) {
       </td>
       <td className="muted">{set.rir !== undefined ? `RIR ${set.rir}` : ''}</td>
       <td>
-        <button className="icon-button" aria-label={`Satz ${index} löschen`} onClick={() => deleteSet(set.id)}>
+        <button className="icon-button" aria-label={`Satz ${index} löschen`} onClick={() => {
+            void deleteSet(set.id)
+            showToast('Satz gelöscht', { label: 'Rückgängig', run: () => void restoreSet(set.id) })
+          }}>
           <Icon name="x" size={18} />
         </button>
       </td>

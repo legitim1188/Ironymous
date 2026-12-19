@@ -51,3 +51,18 @@ describe('Statistik', () => {
     expect(pr.trendPct).toBeCloseTo(((98.2 - 88.7) / 88.7) * 100, 0)
   })
 })
+
+describe('muscleHeatmap', () => {
+  it('zählt Arbeitssätze je Muskelgruppe und Woche', async () => {
+    const { muscleHeatmap } = await import('./stats')
+    const now = new Date('2026-12-16T12:00:00').getTime()
+    const ex: Exercise[] = [
+      { id: 'b', name: 'Bank', muscleGroup: 'Brust', equipment: 'Langhantel', custom: 0, deleted: 0, updatedAt: 0 },
+    ]
+    const sess: Session[] = [{ id: 's', startedAt: now - 3600000, endedAt: now, exerciseIds: [], updatedAt: 0, deleted: 0 }]
+    const mk = (warmup: 0 | 1): SetEntry => ({ id: crypto.randomUUID(), sessionId: 's', exerciseId: 'b', setNumber: 1, weightKg: 60, reps: 8, warmup, createdAt: 0, updatedAt: 0, deleted: 0 as const })
+    const h = muscleHeatmap(ex, sess, [mk(0), mk(0), mk(1)], 4, now)
+    expect(h.weekStarts).toHaveLength(4)
+    expect(h.rows).toEqual([{ group: 'Brust', counts: [0, 0, 0, 2], total: 2 }])
+  })
+})

@@ -194,3 +194,63 @@ export async function deleteSession(sessionId: string, db: IronymousDB = default
     await db.sessions.update(sessionId, { deleted: 1, updatedAt: now() })
   })
 }
+
+// ---------- Rückgängig, Sortieren, Duplizieren ----------
+
+/** Holt einen weich gelöschten Satz zurück (für „Rückgängig“). */
+export async function restoreSet(setId: string, db: IronymousDB = defaultDb) {
+  await db.sets.update(setId, { deleted: 0, updatedAt: now() })
+}
+
+/** Holt ein weich gelöschtes Objekt zurück (Plan, Tag oder Planübung). */
+export async function restorePlanItem(
+  table: 'plans' | 'planDays' | 'planExercises',
+  id: string,
+  db: IronymousDB = defaultDb,
+) {
+  await db[table].update(id, { deleted: 0, updatedAt: now() })
+}
+
+/** Setzt die Reihenfolge der Tage eines Plans nach der übergebenen ID-Liste. */
+export async function reorderPlanDays(ids: string[], db: IronymousDB = defaultDb) {
+  await db.transaction('rw', db.planDays, async () => {
+    await Promise.all(ids.map((id, order) => db.planDays.update(id, { order, updatedAt: now() })))
+  })
+}
+
+/** Setzt die Reihenfolge der Übungen eines Plantags nach der übergebenen ID-Liste. */
+export async function reorderPlanExercises(ids: string[], db: IronymousDB = defaultDb) {
+  await db.transaction('rw', db.planExercises, async () => {
+    await Promise.all(ids.map((id, order) => db.planExercises.update(id, { order, updatedAt: now() })))
+  })
+}
+
+/** Kopiert einen Plan mit allen Tagen und Übungen. */
+export async function duplicatePlan(planId: string, db: IronymousDB = defaultDb): Promise<Plan | undefined> {
+  const plan = await db.plans.get(planId)
+  if (!plan) return undefined
+  const copy: Plan = { ...plan, id: newId(), name: `${plan.name} (Kopie)`, updatedAt: now(), deleted: 0 }
+  await db.transaction('rw', db.plans, db.planDays, db.planExercises, async () => {
+    await db.plans.add(copy)
+    for (const day of await getPlanDays(planId, db)) {
+      const dayCopy: PlanDay = { ...day, id: newId(), planId: copy.id, updatedAt: now() }
+      await db.planDays.add(dayCopy)
+      for (const pe of await getPlanExercises(day.id, db)) {
+        await db.planExercises.add({ ...pe, id: newId(), planDayId: dayCopy.id, updatedAt: now() })
+      }
+    }
+  })
+  return copy
+}
+
+/** Zuletzt trainierte Übungen, neueste zuerst. */
+export async function recentExerciseIds(limit = 6, db: IronymousDB = defaultDb): Promise<string[]> {
+  const sets = (await db.sets.toArray()).sort((a, b) => b.createdAt - a.createdAt)
+  const ids: string[] = []
+  for (const s of sets) {
+    if (s.deleted || ids.includes(s.exerciseId)) continue
+    ids.push(s.exerciseId)
+    if (ids.length >= limit) break
+  }
+  return ids
+}

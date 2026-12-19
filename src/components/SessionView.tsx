@@ -6,9 +6,14 @@ import type { Session } from '../db/types'
 import ExerciseCard from './ExerciseCard'
 import ExercisePicker from './ExercisePicker'
 import RestTimer from './RestTimer'
+import Icon from './Icon'
 import { requestSync } from '../sync/manager'
+import { confirmDialog } from '../ui/overlay'
+import { unlockAudio } from '../lib/feedback'
+import { useSettings } from '../lib/settings'
+import { useWakeLock } from '../lib/useWakeLock'
 
-export default function SessionView({ session }: { session: Session }) {
+export default function SessionView({ session, onFinished }: { session: Session; onFinished: (id: string) => void }) {
   const sets = useLiveQuery(() => getSessionSets(session.id), [session.id]) ?? []
   const targets = useLiveQuery(
     async () => (session.planDayId ? getPlanExercises(session.planDayId) : []),
@@ -20,13 +25,23 @@ export default function SessionView({ session }: { session: Session }) {
   )
   const [picking, setPicking] = useState(false)
   const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
+  const { keepAwake } = useSettings()
+  useWakeLock(keepAwake)
 
   const started = new Date(session.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const working = sets.filter((s) => !s.warmup).length
 
   async function finish() {
-    if (!window.confirm('Training beenden?')) return
+    const ok = await confirmDialog({
+      title: 'Training beenden?',
+      message: sets.length === 0 ? 'Es ist noch kein Satz eingetragen. Das leere Training wird verworfen.' : `${working} ${working === 1 ? 'Satz wird' : 'Sätze werden'} gespeichert.`,
+      confirmLabel: 'Beenden',
+      cancelLabel: 'Weiter',
+    })
+    if (!ok) return
     await finishSession(session.id)
     void requestSync()
+    if (sets.length > 0) onFinished(session.id)
   }
 
   return (
@@ -35,7 +50,7 @@ export default function SessionView({ session }: { session: Session }) {
         <div>
           <h1>{dayName ?? 'Freies Training'}</h1>
           <p className="muted small">
-            Seit {started} Uhr · {sets.length} {sets.length === 1 ? 'Satz' : 'Sätze'}
+            Seit {started} Uhr · {working} {working === 1 ? 'Satz' : 'Sätze'}
           </p>
         </div>
         <button className="secondary" onClick={finish}>
@@ -43,7 +58,18 @@ export default function SessionView({ session }: { session: Session }) {
         </button>
       </div>
 
-      {rest && <RestTimer startedAt={rest.startedAt} seconds={rest.seconds} onDone={() => setRest(null)} />}
+      {rest && (
+        <RestTimer
+          startedAt={rest.startedAt}
+          seconds={rest.seconds}
+          onAdjust={(d) => setRest((r) => (r ? { ...r, seconds: Math.max(5, r.seconds + d) } : r))}
+          onDone={() => setRest(null)}
+        />
+      )}
+
+      {session.exerciseIds.length === 0 && (
+        <p className="muted">Füge deine erste Übung hinzu. Die Werte vom letzten Mal werden automatisch vorgeschlagen.</p>
+      )}
 
       {session.exerciseIds.map((id) => (
         <ExerciseCard
@@ -52,12 +78,16 @@ export default function SessionView({ session }: { session: Session }) {
           exerciseId={id}
           sets={sets.filter((s) => s.exerciseId === id)}
           target={targets?.find((t) => t.exerciseId === id)}
-          onSetSaved={(seconds) => setRest({ startedAt: Date.now(), seconds })}
+          onSetSaved={(seconds) => {
+            unlockAudio()
+            setRest({ startedAt: Date.now(), seconds })
+          }}
         />
       ))}
 
       <button className="big-button secondary" onClick={() => setPicking(true)}>
-        + Übung hinzufügen
+        <Icon name="plus" />
+        Übung hinzufügen
       </button>
 
       {picking && (
