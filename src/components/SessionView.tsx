@@ -15,10 +15,12 @@ import { useWakeLock } from '../lib/useWakeLock'
 
 export default function SessionView({ session, onFinished }: { session: Session; onFinished: (id: string) => void }) {
   const sets = useLiveQuery(() => getSessionSets(session.id), [session.id]) ?? []
-  const targets = useLiveQuery(
-    async () => (session.planDayId ? getPlanExercises(session.planDayId) : []),
-    [session.planDayId],
+  // Sollwerte aus der Kopie im Training; nur ältere Trainings ohne Kopie lesen den Plan
+  const liveTargets = useLiveQuery(
+    async () => (session.planDayId && !session.targets ? getPlanExercises(session.planDayId) : []),
+    [session.planDayId, session.targets],
   )
+  const targets = session.targets ?? liveTargets
   const dayName = useLiveQuery(
     async () => (session.planDayId ? (await db.planDays.get(session.planDayId))?.name : undefined),
     [session.planDayId],
@@ -51,6 +53,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           <h1>{dayName ?? 'Freies Training'}</h1>
           <p className="muted small">
             Seit {started} Uhr · {working} {working === 1 ? 'Satz' : 'Sätze'}
+            {session.deload === 1 && <span className="pill deload-pill">Deload-Woche</span>}
           </p>
         </div>
         <button className="secondary" onClick={finish}>
@@ -78,6 +81,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           exerciseId={id}
           sets={sets.filter((s) => s.exerciseId === id)}
           target={targets?.find((t) => t.exerciseId === id)}
+          deload={session.deload === 1}
           onSetSaved={(seconds) => {
             unlockAudio()
             setRest({ startedAt: Date.now(), seconds })

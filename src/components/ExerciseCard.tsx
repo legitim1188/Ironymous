@@ -6,7 +6,8 @@ import { increment, suggestNext } from '../lib/coach'
 import { platesPerSide, useSettings } from '../lib/settings'
 import { tick } from '../lib/feedback'
 import { showToast } from '../ui/overlay'
-import type { Exercise, PlanExercise, SetEntry } from '../db/types'
+import type { Exercise, ExerciseTarget, SetEntry } from '../db/types'
+import { backoffWeight } from '../lib/plan'
 import Stepper from './Stepper'
 import Icon from './Icon'
 
@@ -14,7 +15,9 @@ interface Props {
   sessionId: string
   exerciseId: string
   sets: SetEntry[]
-  target?: PlanExercise
+  target?: ExerciseTarget
+  /** Training in einer Deload-Woche */
+  deload?: boolean
   onSetSaved: (restSeconds: number) => void
 }
 
@@ -26,16 +29,22 @@ function removeSet(s: SetEntry) {
 }
 
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
-export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSetSaved }: Props) {
+export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, onSetSaved }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
   const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
-  const suggestion = history && suggestNext(history, target, exercise)
+  const suggestion = history && suggestNext(history, target, exercise, { deload })
   const working = sets.filter((s) => !s.warmup)
+  const topset = target?.scheme === 'topset' && target.sets > 1
+  const step = increment(exercise?.equipment, exercise?.muscleGroup) || 1.25
+  // Nach dem Top-Set: Back-off-Gewicht vorschlagen
+  const topKg = topset && working.length > 0 ? Math.max(...working.map((s) => s.weightKg)) : undefined
+  const backoffKg = topKg !== undefined ? backoffWeight(topKg, target?.backoffPercent ?? 10, step) : undefined
   const lastWorking = last?.filter((s) => !s.warmup)
   // Vorbelegen: eigener letzter Satz in diesem Training, sonst Vorschlag des Coachs, sonst Werte vom letzten Mal
   const ref = sets.at(-1)
   const initialWeight =
+    (working.length === 1 && backoffKg !== undefined ? backoffKg : undefined) ??
     ref?.weightKg ??
     (suggestion && suggestion.kind !== 'start' ? suggestion.weightKg : undefined) ??
     lastWorking?.at(0)?.weightKg ??
@@ -53,7 +62,8 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
         {target && (
           <span className="pill">
             {done && <Icon name="check" size={14} />}
-            {working.length}/{target.sets} · {target.repMin}–{target.repMax} Wdh.
+            {working.length}/{target.sets} · {topset ? 'Top + Back-off · ' : ''}
+            {target.repMin}–{target.repMax} Wdh.{target.rirTarget !== undefined ? ` · RIR ${target.rirTarget}` : ''}
           </span>
         )}
       </header>
@@ -90,12 +100,15 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
       )}
       {last !== undefined && history !== undefined && (
         <EntryForm
-          key={sets.length === 0 ? 'first' : 'next'}
+          key={sets.length === 0 ? 'first' : topset && working.length === 1 ? 'backoff' : 'next'}
           exercise={exercise}
           initialWeight={initialWeight}
           initialReps={initialReps}
           setNumber={working.length + 1}
           plannedLeft={target ? Math.max(0, target.sets - working.length) : 0}
+          topset={topset ? (working.length === 0 ? 'pending' : 'done') : undefined}
+          backoffPercent={target?.backoffPercent ?? 10}
+          rirTarget={target?.rirTarget}
           onSave={async (weightKg, reps, rir, warmup) => {
             await addSet({ sessionId, exerciseId, weightKg, reps, rir, warmup })
             tick()
@@ -113,6 +126,10 @@ function EntryForm(props: {
   initialReps: number
   setNumber: number
   plannedLeft: number
+  /** Top-Set-Schema: pending = Top-Set steht noch aus, done = nur noch Back-off-Sätze */
+  topset?: 'pending' | 'done'
+  backoffPercent?: number
+  rirTarget?: number
   onSave: (weightKg: number, reps: number, rir: number | undefined, warmup: boolean) => Promise<void>
 }) {
   const settings = useSettings()
@@ -147,7 +164,8 @@ function EntryForm(props: {
             <li key={i}>
               <span className="set-no">{props.setNumber + i}</span>
               <span className="set-val muted">
-                {fmt(weight)} kg × {reps}
+                {props.topset && <span className="small">{props.topset === 'pending' && i === 0 ? 'Top-Set' : 'Back-off'} · </span>}
+                {props.topset === 'pending' && i > 0 ? fmt(backoffWeight(weight, props.backoffPercent, step)) : fmt(weight)} kg × {reps}
               </span>
               {i === 0 && !warmup && (
                 <button className="tick-button" aria-label={`Satz ${props.setNumber} mit ${fmt(weight)} kg × ${reps} abhaken`} onClick={save}>
@@ -181,7 +199,7 @@ function EntryForm(props: {
       )}
       <div className="rir" role="group" aria-label="Wiederholungen in Reserve">
         <span className="muted small" aria-hidden="true">
-          RIR
+          RIR{props.rirTarget !== undefined ? ` (Ziel ${props.rirTarget})` : ''}
         </span>
         {[0, 1, 2, 3, 4].map((n) => (
           <button

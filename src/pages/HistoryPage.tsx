@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 import type { Session, SetEntry } from '../db/types'
 import { volume } from '../lib/progress'
 import Icon from '../components/Icon'
+import { describeTarget } from '../lib/plan'
 
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -43,7 +44,10 @@ export default function HistoryPage() {
               onClick={() => setOpen(open === s.id ? null : s.id)}
             >
               <span className="row-toggle-main">
-                <strong>{(s.planDayId && data.days.get(s.planDayId)) || 'Freies Training'}</strong>
+                <strong>
+                  {(s.planDayId && data.days.get(s.planDayId)) || 'Freies Training'}
+                  {s.deload === 1 && <span className="pill deload-pill">Deload</span>}
+                </strong>
                 <span className="muted small">{fmtDate(s.startedAt)}</span>
               </span>
               <span className="row-toggle-meta muted small">
@@ -68,6 +72,10 @@ function SessionDetail({ session, sets, names }: { session: Session; sets: SetEn
       {order.map((exId) => (
         <div key={exId}>
           <h4>{names.get(exId) ?? 'Unbekannte Übung'}</h4>
+          {(() => {
+            const t = session.targets?.find((x) => x.exerciseId === exId)
+            return t ? <p className="muted small target-line">Soll: {describeTarget(t)}</p> : null
+          })()}
           <table className="table compact">
             <tbody>
               {sets

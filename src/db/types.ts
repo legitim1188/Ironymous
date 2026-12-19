@@ -33,10 +33,17 @@ export interface Exercise extends SyncFields {
   custom: 0 | 1
 }
 
+export type PlanGoal = 'Kraft' | 'Muskelaufbau' | 'Allgemein'
+
 export interface Plan extends SyncFields {
   name: string
-  goal: 'Kraft' | 'Muskelaufbau' | 'Allgemein'
+  goal: PlanGoal
+  /** Nur aktive Pläne erscheinen beim Training und beim Coach */
   active: 0 | 1
+  /** Länge eines Trainingsblocks in Wochen, die letzte Woche ist eine Deload-Woche. Leer oder 0 = kein Block. */
+  blockWeeks?: number
+  /** Beginn des aktuellen Blocks */
+  blockStartedAt?: number
 }
 
 export interface PlanDay extends SyncFields {
@@ -45,15 +52,27 @@ export interface PlanDay extends SyncFields {
   order: number
 }
 
-export interface PlanExercise extends SyncFields {
-  planDayId: string
+/** gerade: alle Sätze gleich. topset: ein schwerer Satz, danach Back-off-Sätze mit weniger Gewicht. */
+export type SetScheme = 'gerade' | 'topset'
+
+/** Sollwerte einer Übung. Steht in der Vorlage (PlanExercise) und als Kopie im Training (Session.targets). */
+export interface ExerciseTarget {
   exerciseId: string
-  order: number
   sets: number
   repMin: number
   repMax: number
   targetWeightKg?: number
   restSeconds: number
+  scheme?: SetScheme
+  /** Back-off-Sätze: so viel Prozent weniger Gewicht als das Top-Set */
+  backoffPercent?: number
+  /** Ziel: so viele Wiederholungen in Reserve */
+  rirTarget?: number
+}
+
+export interface PlanExercise extends SyncFields, ExerciseTarget {
+  planDayId: string
+  order: number
 }
 
 export interface Session extends SyncFields {
@@ -61,8 +80,17 @@ export interface Session extends SyncFields {
   endedAt?: number
   /** leer bei freiem Training */
   planDayId?: string
+  /** Plan des Plantags, für „Als Nächstes“ */
+  planId?: string
   /** Reihenfolge der Übungen in diesem Training */
   exerciseIds: string[]
+  /**
+   * Kopie der Sollwerte beim Start. Spätere Änderungen am Plan verändern
+   * damit weder das laufende noch alte Trainings. Fehlt bei älteren Trainings.
+   */
+  targets?: ExerciseTarget[]
+  /** 1 = Training in einer Deload-Woche (zählt nicht für die Progression) */
+  deload?: 0 | 1
 }
 
 export interface SetEntry extends SyncFields {

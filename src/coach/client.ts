@@ -15,7 +15,18 @@ export interface Proposal {
   repMax: number
   targetWeightKg: number
   reason: string
+  /** Name des Trainingstags, für den der Vorschlag gilt (kann leer sein) */
+  day?: string
   applied?: boolean
+  /** Wo der Vorschlag übernommen wurde */
+  appliedTo?: string
+}
+
+/** Eine Stelle im Plan, auf die ein Vorschlag passt. */
+export interface ProposalTarget {
+  planExerciseId: string
+  /** z. B. „PPL · Push“ */
+  label: string
 }
 
 export interface ChatMessage {
@@ -88,15 +99,39 @@ export async function findPlanMatches(exerciseName: string, db: IronymousDB = de
   return (await db.planExercises.toArray()).filter((pe) => !pe.deleted && ids.has(pe.exerciseId) && days.has(pe.planDayId))
 }
 
-/** Übernimmt einen Vorschlag in alle passenden Planübungen. Gibt die Anzahl der Änderungen zurück. */
-export async function applyProposal(p: Proposal, db: IronymousDB = defaultDb): Promise<number> {
+/**
+ * Stellen in aktiven Plänen, auf die der Vorschlag passt. Nennt der Coach einen
+ * Trainingstag, der passt, bleiben nur die Stellen an diesem Tag übrig.
+ */
+export async function proposalTargets(p: Pick<Proposal, 'exercise' | 'day'>, db: IronymousDB = defaultDb): Promise<ProposalTarget[]> {
   const matches = await findPlanMatches(p.exercise, db)
+  const days = new Map((await db.planDays.toArray()).map((d) => [d.id, d]))
+  const plans = new Map((await db.plans.toArray()).map((x) => [x.id, x.name]))
+  const all = matches.map((pe) => {
+    const d = days.get(pe.planDayId)
+    return { pe, dayName: d?.name ?? '', label: `${plans.get(d?.planId ?? '') ?? 'Plan'} · ${d?.name ?? 'Tag'}` }
+  })
+  const wanted = p.day?.trim().toLocaleLowerCase('de')
+  const sameDay = wanted ? all.filter((x) => x.dayName.toLocaleLowerCase('de') === wanted) : []
+  return (sameDay.length > 0 ? sameDay : all).map((x) => ({ planExerciseId: x.pe.id, label: x.label }))
+}
+
+/**
+ * Übernimmt einen Vorschlag in genau eine Planübung. Passt er auf mehrere Stellen
+ * und ist keine gewählt, wird nichts geändert und die Auswahl zurückgegeben.
+ */
+export async function applyProposal(
+  p: Proposal,
+  planExerciseId?: string,
+  db: IronymousDB = defaultDb,
+): Promise<{ applied: ProposalTarget | null; choices: ProposalTarget[] }> {
+  const choices = await proposalTargets(p, db)
+  const target = planExerciseId ? choices.find((c) => c.planExerciseId === planExerciseId) : choices.length === 1 ? choices[0] : undefined
+  if (!target) return { applied: null, choices }
   const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
   const repMin = Math.min(50, Math.max(1, Math.round(p.repMin)))
   const repMax = Math.min(50, Math.max(repMin, Math.round(p.repMax)))
   const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
-  for (const pe of matches) {
-    await updatePlanExercise(pe.id, { sets, repMin, repMax, targetWeightKg }, db)
-  }
-  return matches.length
+  await updatePlanExercise(target.planExerciseId, { sets, repMin, repMax, targetWeightKg }, db)
+  return { applied: target, choices }
 }

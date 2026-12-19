@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { askCoach, applyProposal, currentSummary, loadChat, saveChat, type ChatMessage, type Proposal } from '../coach/client'
+import { askCoach, applyProposal, currentSummary, loadChat, saveChat, type ChatMessage, type Proposal, type ProposalTarget } from '../coach/client'
 import { loadConfig } from '../sync/sync'
 
 const QUICK = [
@@ -20,6 +20,7 @@ export default function CoachPage() {
   const [error, setError] = useState('')
   const [budget, setBudget] = useState<{ usedUsd: number; limitUsd: number }>()
   const [showSummary, setShowSummary] = useState(false)
+  const [choices, setChoices] = useState<Record<string, ProposalTarget[]>>({})
   const summary = useLiveQuery(() => (showSummary ? currentSummary() : Promise.resolve('')), [showSummary])
   const paired = loadConfig() !== null
   const endRef = useRef<HTMLDivElement>(null)
@@ -50,16 +51,27 @@ export default function CoachPage() {
     }
   }
 
-  async function apply(msgIndex: number, propIndex: number, p: Proposal) {
-    const n = await applyProposal(p)
+  async function apply(msgIndex: number, propIndex: number, p: Proposal, planExerciseId?: string) {
+    const key = `${msgIndex}-${propIndex}`
+    const res = await applyProposal(p, planExerciseId)
+    if (!res.applied) {
+      if (res.choices.length > 1) setChoices((c) => ({ ...c, [key]: res.choices }))
+      else setError(`„${p.exercise}“ steht in keinem aktiven Plan. Lege die Übung unter „Pläne“ an.`)
+      return
+    }
+    setChoices((c) => {
+      const next = { ...c }
+      delete next[key]
+      return next
+    })
+    const label = res.applied.label
     setMessages((prev) =>
       prev.map((m, i) =>
         i === msgIndex
-          ? { ...m, proposals: m.proposals?.map((x, j) => (j === propIndex ? { ...x, applied: n > 0 } : x)) }
+          ? { ...m, proposals: m.proposals?.map((x, j) => (j === propIndex ? { ...x, applied: true, appliedTo: label } : x)) }
           : m,
       ),
     )
-    if (n === 0) setError(`„${p.exercise}“ steht in keinem aktiven Plan. Lege die Übung unter „Pläne“ an.`)
   }
 
   return (
@@ -99,10 +111,20 @@ export default function CoachPage() {
                 <span>
                   <strong>{p.exercise}</strong>: {p.sets} × {p.repMin}–{p.repMax}
                   {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
+                  {p.day && <span className="muted small"> ({p.day})</span>}
                   {p.reason && <span className="muted small"> · {p.reason}</span>}
                 </span>
                 {p.applied ? (
-                  <span className="muted small">übernommen ✓</span>
+                  <span className="muted small">übernommen{p.appliedTo ? ` in ${p.appliedTo}` : ''} ✓</span>
+                ) : choices[`${i}-${j}`] ? (
+                  <span className="proposal-choices">
+                    <span className="muted small">Steht an mehreren Tagen. Wo übernehmen?</span>
+                    {choices[`${i}-${j}`].map((c) => (
+                      <button key={c.planExerciseId} className="secondary" onClick={() => apply(i, j, p, c.planExerciseId)}>
+                        {c.label}
+                      </button>
+                    ))}
+                  </span>
                 ) : (
                   <button onClick={() => apply(i, j, p)}>Übernehmen</button>
                 )}
