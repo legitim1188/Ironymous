@@ -325,7 +325,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   .sheet {
     inset: 10vh auto auto 50%; transform: translateX(-50%); width: 34rem; max-height: 80vh;
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l);
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); animation: none;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 0 100vmax rgba(0, 0, 0, 0.5); animation: none;
   }
 }
 
@@ -505,6 +505,10 @@ button.danger-solid, button.danger-solid:hover:not(:disabled) { background: var(
   scrollbar-width: none; -webkit-overflow-scrolling: touch;
 }
 .filter-row::-webkit-scrollbar { display: none; }
+/* Im Fenster (Laptop) dürfen Suche und Filter nicht schrumpfen, nur die Liste scrollt */
+.sheet-head, .filter-row { flex: none; }
+.pick-list { min-height: 0; }
+@media (min-width: 900px) { .filter-row { flex-wrap: wrap; overflow: visible; } }
 .filter-row .chip { flex: none; min-height: 36px; padding: 0.3rem 0.8rem; font-size: 0.85rem; font-weight: 550; }
 .pick-list h2 { margin: 1rem 0 0.25rem; }
 .pick-list h2:first-child { margin-top: 0.5rem; }
