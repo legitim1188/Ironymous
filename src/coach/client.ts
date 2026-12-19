@@ -15,7 +15,18 @@ export interface Proposal {
   repMax: number
   targetWeightKg: number
   reason: string
+  /** Name des Trainingstags, für den der Vorschlag gilt (kann leer sein) */
+  day?: string
   applied?: boolean
+  /** Wo der Vorschlag übernommen wurde */
+  appliedTo?: string
+}
+
+/** Eine Stelle im Plan, auf die ein Vorschlag passt. */
+export interface ProposalTarget {
+  planExerciseId: string
+  /** z. B. „PPL · Push“ */
+  label: string
 }
 
 export interface ChatMessage {
@@ -26,7 +37,7 @@ export interface ChatMessage {
   topic?: string
   /** Anonymer Kontext zur Frage (laufendes Training, geöffneter Plan); geht mit an den Coach */
   context?: string
-  /** Plan, in den Vorschläge zu dieser Frage übernommen werden (sonst alle aktiven Pläne) */
+  /** Plan, auf den Vorschläge zu dieser Frage beschränkt sind (sonst alle aktiven Pläne) */
   planId?: string
 }
 
@@ -88,7 +99,7 @@ export async function askCoach(history: ChatMessage[], fetchImpl: typeof fetch =
   return { reply: json.reply ?? '', proposals: json.proposals ?? [], budget: json.budget }
 }
 
-/** Planübungen, deren Übungsname zum Vorschlag passt: im angegebenen Plan, sonst in allen aktiven Plänen. */
+/** Planübungen, deren Übungsname zum Vorschlag passt: im Plan planId (auch inaktiv), sonst in allen aktiven Plänen. */
 export async function findPlanMatches(
   exerciseName: string,
   db: IronymousDB = defaultDb,
@@ -105,15 +116,44 @@ export async function findPlanMatches(
   return (await db.planExercises.toArray()).filter((pe) => !pe.deleted && ids.has(pe.exerciseId) && days.has(pe.planDayId))
 }
 
-/** Übernimmt einen Vorschlag in die passenden Planübungen (nur im Plan planId, falls angegeben). Gibt die Anzahl der Änderungen zurück. */
-export async function applyProposal(p: Proposal, db: IronymousDB = defaultDb, planId?: string): Promise<number> {
+/**
+ * Stellen in aktiven Plänen (oder nur im Plan planId), auf die der Vorschlag passt. Nennt der Coach einen
+ * Trainingstag, der passt, bleiben nur die Stellen an diesem Tag übrig.
+ */
+export async function proposalTargets(
+  p: Pick<Proposal, 'exercise' | 'day'>,
+  db: IronymousDB = defaultDb,
+  planId?: string,
+): Promise<ProposalTarget[]> {
   const matches = await findPlanMatches(p.exercise, db, planId)
+  const days = new Map((await db.planDays.toArray()).map((d) => [d.id, d]))
+  const plans = new Map((await db.plans.toArray()).map((x) => [x.id, x.name]))
+  const all = matches.map((pe) => {
+    const d = days.get(pe.planDayId)
+    return { pe, dayName: d?.name ?? '', label: `${plans.get(d?.planId ?? '') ?? 'Plan'} · ${d?.name ?? 'Tag'}` }
+  })
+  const wanted = p.day?.trim().toLocaleLowerCase('de')
+  const sameDay = wanted ? all.filter((x) => x.dayName.toLocaleLowerCase('de') === wanted) : []
+  return (sameDay.length > 0 ? sameDay : all).map((x) => ({ planExerciseId: x.pe.id, label: x.label }))
+}
+
+/**
+ * Übernimmt einen Vorschlag in genau eine Planübung. Passt er auf mehrere Stellen
+ * und ist keine gewählt, wird nichts geändert und die Auswahl zurückgegeben.
+ */
+export async function applyProposal(
+  p: Proposal,
+  planExerciseId?: string,
+  db: IronymousDB = defaultDb,
+  planId?: string,
+): Promise<{ applied: ProposalTarget | null; choices: ProposalTarget[] }> {
+  const choices = await proposalTargets(p, db, planId)
+  const target = planExerciseId ? choices.find((c) => c.planExerciseId === planExerciseId) : choices.length === 1 ? choices[0] : undefined
+  if (!target) return { applied: null, choices }
   const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
   const repMin = Math.min(50, Math.max(1, Math.round(p.repMin)))
   const repMax = Math.min(50, Math.max(repMin, Math.round(p.repMax)))
   const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
-  for (const pe of matches) {
-    await updatePlanExercise(pe.id, { sets, repMin, repMax, targetWeightKg }, db)
-  }
-  return matches.length
+  await updatePlanExercise(target.planExerciseId, { sets, repMin, repMax, targetWeightKg }, db)
+  return { applied: target, choices }
 }

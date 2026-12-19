@@ -1,5 +1,6 @@
 import { db as defaultDb, newId, type IronymousDB } from './db'
 import { groupBySession } from '../lib/coach'
+import { blockWeek, GOAL_DEFAULTS, snapshotTargets } from '../lib/plan'
 import type { Plan, PlanDay, PlanExercise, Session, SetEntry } from './types'
 
 const now = () => Date.now()
@@ -13,18 +14,27 @@ export async function getActiveSession(db: IronymousDB = defaultDb): Promise<Ses
   return open.sort((a, b) => b.startedAt - a.startedAt)[0]
 }
 
-/** Startet ein Training. Mit `planDayId` werden die Übungen des Plantags übernommen. */
+/**
+ * Startet ein Training. Mit `planDayId` werden die Sollwerte des Plantags als Kopie
+ * ins Training übernommen (in einer Deload-Woche mit halben Sätzen).
+ */
 export async function startSession(planDayId?: string, db: IronymousDB = defaultDb): Promise<Session> {
   const active = await getActiveSession(db)
   if (active) return active
-  const exerciseIds = planDayId ? (await getPlanExercises(planDayId, db)).map((pe) => pe.exerciseId) : []
   const session: Session = {
     id: newId(),
     startedAt: now(),
-    planDayId,
-    exerciseIds,
+    exerciseIds: [],
     updatedAt: now(),
     deleted: 0,
+  }
+  if (planDayId) {
+    const day = await db.planDays.get(planDayId)
+    const plan = day ? await db.plans.get(day.planId) : undefined
+    const deload = plan ? (blockWeek(plan, session.startedAt)?.deload ?? false) : false
+    const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
+    Object.assign(session, { planDayId, planId: day?.planId, targets, exerciseIds: targets.map((t) => t.exerciseId) })
+    if (deload) session.deload = 1
   }
   await db.sessions.add(session)
   return session
@@ -100,8 +110,10 @@ export async function getExerciseHistory(
   limit = 4,
   db: IronymousDB = defaultDb,
 ): Promise<SetEntry[][]> {
+  const deloads = new Set((await db.sessions.filter((s) => s.deload === 1).toArray()).map((s) => s.id))
+  // Deload-Trainings zählen nicht für die Progression
   const sets = alive(await db.sets.where('exerciseId').equals(exerciseId).toArray()).filter(
-    (s) => s.sessionId !== excludeSessionId && !s.warmup,
+    (s) => s.sessionId !== excludeSessionId && !s.warmup && !deloads.has(s.sessionId),
   )
   return groupBySession(sets, limit)
 }
@@ -116,6 +128,29 @@ export async function createPlan(name: string, db: IronymousDB = defaultDb): Pro
   const plan: Plan = { id: newId(), name: name.trim(), goal: 'Allgemein', active: 1, updatedAt: now(), deleted: 0 }
   await db.plans.add(plan)
   return plan
+}
+
+export async function updatePlan(
+  planId: string,
+  changes: Partial<Pick<Plan, 'name' | 'goal' | 'active' | 'blockWeeks' | 'blockStartedAt'>>,
+  db: IronymousDB = defaultDb,
+) {
+  await db.plans.update(planId, { ...changes, updatedAt: now() })
+}
+
+/** Setzt Sätze, Wiederholungen, Pause und RIR-Ziel aller Übungen des Plans auf die Standardwerte des Ziels. */
+export async function applyGoalDefaults(planId: string, db: IronymousDB = defaultDb): Promise<number> {
+  const plan = await db.plans.get(planId)
+  if (!plan) return 0
+  const d = GOAL_DEFAULTS[plan.goal]
+  let n = 0
+  for (const day of await getPlanDays(planId, db)) {
+    for (const pe of await getPlanExercises(day.id, db)) {
+      await updatePlanExercise(pe.id, { ...d }, db)
+      n++
+    }
+  }
+  return n
 }
 
 export async function deletePlan(planId: string, db: IronymousDB = defaultDb) {
@@ -146,15 +181,22 @@ export async function addPlanExercise(
   db: IronymousDB = defaultDb,
 ): Promise<PlanExercise> {
   const list = await getPlanExercises(input.planDayId, db)
+  // Jede Übung nur einmal pro Tag, sonst kommen Sätze und Ziele im Training durcheinander
+  const existing = list.find((pe) => pe.exerciseId === input.exerciseId)
+  if (existing) return existing
+  const day = await db.planDays.get(input.planDayId)
+  const plan = day ? await db.plans.get(day.planId) : undefined
+  const d = GOAL_DEFAULTS[plan?.goal ?? 'Allgemein']
   const pe: PlanExercise = {
     id: newId(),
     planDayId: input.planDayId,
     exerciseId: input.exerciseId,
     order: list.length,
-    sets: input.sets ?? 3,
-    repMin: input.repMin ?? 8,
-    repMax: input.repMax ?? 12,
-    restSeconds: input.restSeconds ?? 90,
+    sets: input.sets ?? d.sets,
+    repMin: input.repMin ?? d.repMin,
+    repMax: input.repMax ?? d.repMax,
+    restSeconds: input.restSeconds ?? d.restSeconds,
+    rirTarget: d.rirTarget,
     updatedAt: now(),
     deleted: 0,
   }
@@ -164,7 +206,9 @@ export async function addPlanExercise(
 
 export async function updatePlanExercise(
   id: string,
-  changes: Partial<Pick<PlanExercise, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'targetWeightKg'>>,
+  changes: Partial<
+    Pick<PlanExercise, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'targetWeightKg' | 'scheme' | 'backoffPercent' | 'rirTarget'>
+  >,
   db: IronymousDB = defaultDb,
 ) {
   await db.planExercises.update(id, { ...changes, updatedAt: now() })

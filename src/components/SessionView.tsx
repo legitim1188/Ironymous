@@ -17,15 +17,18 @@ import { trainingTopic } from '../coach/topics'
 
 export default function SessionView({ session, onFinished }: { session: Session; onFinished: (id: string) => void }) {
   const sets = useLiveQuery(() => getSessionSets(session.id), [session.id]) ?? []
-  const targets = useLiveQuery(
-    async () => (session.planDayId ? getPlanExercises(session.planDayId) : []),
-    [session.planDayId],
+  // Sollwerte aus der Kopie im Training; nur ältere Trainings ohne Kopie lesen den Plan
+  const liveTargets = useLiveQuery(
+    async () => (session.planDayId && !session.targets ? getPlanExercises(session.planDayId) : []),
+    [session.planDayId, session.targets],
   )
+  const targets = session.targets ?? liveTargets
   const day = useLiveQuery(
     async () => (session.planDayId ? await db.planDays.get(session.planDayId) : undefined),
     [session.planDayId],
   )
   const dayName = day?.name
+  const planId = session.planId ?? day?.planId
   const [picking, setPicking] = useState(false)
   const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
   const { keepAwake } = useSettings()
@@ -54,10 +57,11 @@ export default function SessionView({ session, onFinished }: { session: Session;
           <h1>{dayName ?? 'Freies Training'}</h1>
           <p className="muted small">
             Seit {started} Uhr · {working} {working === 1 ? 'Satz' : 'Sätze'}
+            {session.deload === 1 && <span className="pill deload-pill">Deload-Woche</span>}
           </p>
         </div>
         <div className="session-actions">
-          <CoachButton topic={() => trainingTopic(session.id, dayName, day?.planId)} />
+          <CoachButton topic={() => trainingTopic(session.id, dayName, planId)} />
           <button className="secondary" onClick={finish}>
             Beenden
           </button>
@@ -84,7 +88,8 @@ export default function SessionView({ session, onFinished }: { session: Session;
           exerciseId={id}
           sets={sets.filter((s) => s.exerciseId === id)}
           target={targets?.find((t) => t.exerciseId === id)}
-          planId={day?.planId}
+          deload={session.deload === 1}
+          planId={planId}
           onSetSaved={(seconds) => {
             unlockAudio()
             setRest({ startedAt: Date.now(), seconds })

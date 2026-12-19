@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { applyProposal, askCoach, loadChat, saveChat, type ChatMessage, type Proposal } from './client'
+import { applyProposal, askCoach, loadChat, saveChat, type ChatMessage, type Proposal, type ProposalTarget } from './client'
 
 /**
  * Ein gemeinsames Coach-Gespräch für die ganze App: die Coach-Seite und das Coach-Fenster
@@ -26,9 +26,11 @@ interface State {
   budget?: { usedUsd: number; limitUsd: number }
   /** Offenes Coach-Fenster, sonst null */
   sheet: CoachTopic | null
+  /** Vorschläge, die auf mehrere Stellen passen: Auswahl je „Nachricht-Vorschlag“ */
+  choices: Record<string, ProposalTarget[]>
 }
 
-let state: State = { messages: loadChat(), busy: false, error: '', sheet: null }
+let state: State = { messages: loadChat(), busy: false, error: '', sheet: null, choices: {} }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
   state = { ...state, ...patch }
@@ -52,7 +54,7 @@ export function closeCoach() {
   set({ sheet: null })
 }
 export function clearChat() {
-  set({ messages: [], error: '' })
+  set({ messages: [], error: '', choices: {} })
 }
 export function setCoachError(error: string) {
   set({ error })
@@ -84,20 +86,34 @@ export async function sendToCoach(text: string, topic?: CoachTopic | null): Prom
   }
 }
 
-/** Übernimmt einen Vorschlag; bei einer Frage aus einem Plan nur in diesen Plan. */
-export async function applyCoachProposal(msgIndex: number, propIndex: number, p: Proposal) {
+/**
+ * Übernimmt einen Vorschlag in genau eine Planübung; bei einer Frage aus einem Plan
+ * nur innerhalb dieses Plans. Passt er auf mehrere Stellen, wird erst die Auswahl angezeigt.
+ */
+export async function applyCoachProposal(msgIndex: number, propIndex: number, p: Proposal, planExerciseId?: string) {
+  const key = `${msgIndex}-${propIndex}`
   const planId = state.messages[msgIndex]?.planId
-  const n = await applyProposal(p, undefined, planId)
-  set({
-    messages: state.messages.map((m, i) =>
-      i === msgIndex ? { ...m, proposals: m.proposals?.map((x, j) => (j === propIndex ? { ...x, applied: n > 0 } : x)) } : m,
-    ),
-    error:
-      n > 0
-        ? ''
-        : planId
+  const res = await applyProposal(p, planExerciseId, undefined, planId)
+  const { [key]: _, ...otherChoices } = state.choices
+  if (!res.applied) {
+    if (res.choices.length > 1) set({ choices: { ...otherChoices, [key]: res.choices }, error: '' })
+    else
+      set({
+        error: planId
           ? `„${p.exercise}“ steht nicht in diesem Plan. Füge die Übung zuerst dem Plan hinzu.`
           : `„${p.exercise}“ steht in keinem aktiven Plan. Lege die Übung unter „Pläne“ an.`,
+      })
+    return res
+  }
+  const label = res.applied.label
+  set({
+    choices: otherChoices,
+    error: '',
+    messages: state.messages.map((m, i) =>
+      i === msgIndex
+        ? { ...m, proposals: m.proposals?.map((x, j) => (j === propIndex ? { ...x, applied: true, appliedTo: label } : x)) }
+        : m,
+    ),
   })
-  return n
+  return res
 }

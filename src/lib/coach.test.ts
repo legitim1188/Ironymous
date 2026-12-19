@@ -89,3 +89,23 @@ describe('buildSummary', () => {
     expect(text).not.toContain('seed-')
   })
 })
+
+describe('suggestNext mit Top-Set, RIR-Ziel und Deload-Woche', () => {
+  it('steigert beim Top-Set, sobald das eine schwere Satz oben ist', () => {
+    const s = suggestNext(
+      [[set('t', 100, 5), set('t', 90, 5), set('t', 90, 4)]],
+      { sets: 3, repMin: 3, repMax: 5, scheme: 'topset' },
+      bench,
+    )
+    expect(s).toMatchObject({ kind: 'steigern', weightKg: 102.5 })
+  })
+  it('steigert doppelt nur bei deutlich mehr Reserve als geplant', () => {
+    const sets = (rir: number) => [[set('r', 60, 12, { rir }), set('r', 60, 12, { rir }), set('r', 60, 12, { rir })]]
+    expect(suggestNext(sets(3), { ...target, rirTarget: 2 }, bench).weightKg).toBe(62.5)
+    expect(suggestNext(sets(4), { ...target, rirTarget: 2 }, bench).weightKg).toBe(65)
+  })
+  it('schlägt in der Deload-Woche etwa 10 % weniger vor', () => {
+    const s = suggestNext([[set('d', 100, 8)]], target, bench, { deload: true })
+    expect(s).toMatchObject({ kind: 'deload', weightKg: 90, reps: 8 })
+  })
+})

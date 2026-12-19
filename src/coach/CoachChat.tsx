@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString('de-DE')
  * Mit `topic` geht der Kontext der Stelle (Training, Plan) bei jeder Frage mit.
  */
 export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopic | null; quick: string[]; compact?: boolean }) {
-  const { messages, busy, error } = useCoach()
+  const { messages, busy, error, choices } = useCoach()
   const [input, setInput] = useState('')
   const paired = loadConfig() !== null
   const endRef = useRef<HTMLDivElement>(null)
@@ -52,13 +52,24 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                 <div key={j} className="proposal">
                   <span className="proposal-text">
                     <span>
-                      <strong>{p.exercise}</strong>: {p.sets} × {p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}
+                      <strong>{p.exercise}</strong>
+                      {p.day && <> ({p.day})</>}: {p.sets} × {p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}
                       {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
                     </span>
                     {p.reason && <span className="muted small">{p.reason}</span>}
+                    {p.appliedTo && <span className="muted small">Übernommen in {p.appliedTo}</span>}
                   </span>
                   {p.applied ? (
                     <span className="proposal-done small">Übernommen ✓</span>
+                  ) : choices[`${i}-${j}`] ? (
+                    <span className="proposal-choices">
+                      <span className="muted small">Steht an mehreren Tagen. Wo übernehmen?</span>
+                      {choices[`${i}-${j}`].map((c) => (
+                        <button key={c.planExerciseId} className="secondary" onClick={() => void applyCoachProposal(i, j, p, c.planExerciseId)}>
+                          {c.label}
+                        </button>
+                      ))}
+                    </span>
                   ) : (
                     <button onClick={() => void applyCoachProposal(i, j, p)}>Übernehmen</button>
                   )}
