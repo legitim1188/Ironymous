@@ -23,7 +23,7 @@ jobs:
       - name: Coach-Dateien bereitstellen
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          COACH_GATEWAY_URL: ${{ vars.COACH_GATEWAY_URL || vars.COACH_GATEWAY_URL_IRONYMOUS || secrets.COACH_GATEWAY_URL_IRONYMOUS }}
+          COACH_GATEWAY_URL: ${{ vars.COACH_GATEWAY_URL || vars.COACH_GATEWAY_URL_IRONYMOUS || secrets.COACH_GATEWAY_URL_IRONYMOUS || 'https://gateway.fit-femme.eu/anthropic' }}
           COACH_GATEWAY_KEY: ${{ secrets.COACH_GATEWAY_KEY || secrets.COACH_GATEWAY_KEY_IRONYMOUS }}
           COACH_MODEL: ${{ vars.COACH_MODEL || vars.COACH_MODEL_IRONYMOUS || secrets.COACH_MODEL_IRONYMOUS }}
           COACH_BUDGET_USD: ${{ vars.COACH_BUDGET_USD }}
