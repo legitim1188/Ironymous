@@ -33,6 +33,13 @@ $config = is_file(__DIR__ . '/config.local.php') ? (array)(require __DIR__ . '/c
 $cfg = static fn(string $key, string $env): string => trim((string)(($config[$key] ?? '') ?: (getenv($env) ?: '')));
 // Weg 1: eigenes LLM-Gateway (z. B. Bifrost mit AWS Bedrock), Anthropic-kompatibler Endpunkt
 $gatewayUrl = rtrim($cfg('gateway_url', 'COACH_GATEWAY_URL'), '/');
+if ($gatewayUrl !== '' && !preg_match('#^https?://#', $gatewayUrl)) {
+    $gatewayUrl = 'https://' . $gatewayUrl;
+}
+// Nur die Domain angegeben? Dann den Anthropic-Endpunkt von Bifrost ergänzen
+if ($gatewayUrl !== '' && in_array(parse_url($gatewayUrl, PHP_URL_PATH) ?? '', ['', '/'], true)) {
+    $gatewayUrl .= '/anthropic';
+}
 $gatewayKey = $cfg('gateway_key', 'COACH_GATEWAY_KEY');
 // Weg 2: direkt die Claude API
 $apiKey = $cfg('anthropic_api_key', 'ANTHROPIC_API_KEY');
