@@ -1,4 +1,5 @@
-import type { Equipment, Exercise, MuscleGroup, Plan, PlanDay, PlanExercise, Session, SetEntry } from '../db/types'
+import { blockWeek, describeTarget } from './plan'
+import type { Equipment, Exercise, ExerciseTarget, MuscleGroup, Plan, PlanDay, PlanExercise, Session, SetEntry } from '../db/types'
 
 /**
  * Regel-Coach (läuft komplett auf dem Gerät).
@@ -16,12 +17,7 @@ export interface Suggestion {
   text: string
 }
 
-export interface Target {
-  sets: number
-  repMin: number
-  repMax: number
-  targetWeightKg?: number
-}
+export type Target = Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'targetWeightKg' | 'scheme' | 'rirTarget'>
 
 const ISOLATION: MuscleGroup[] = ['Bizeps', 'Trizeps', 'Waden', 'Bauch']
 
@@ -50,6 +46,7 @@ export function suggestNext(
   history: SetEntry[][],
   target?: Target,
   exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'>,
+  opts: { deload?: boolean } = {},
 ): Suggestion {
   const repMin = target?.repMin ?? 8
   const repMax = target?.repMax ?? 12
@@ -68,11 +65,25 @@ export function suggestNext(
 
   const inc = increment(exercise?.equipment, exercise?.muscleGroup)
   const top = topWeight(last)
+
+  // Deload-Woche: weniger Gewicht, halbe Sätze, Progression pausiert
+  if (opts.deload) {
+    const w = inc === 0 ? top : Math.max(inc, roundTo(top * 0.9, inc))
+    return {
+      kind: 'deload',
+      weightKg: w,
+      reps: repMin,
+      text: `Deload-Woche: ${inc === 0 ? '' : `${fmt(w)} kg × `}${repMin}, weniger Sätze und locker bleiben`,
+    }
+  }
+
+  // Beim Top-Set zählt nur der schwerste Satz, die Back-off-Sätze sind bewusst leichter
   const atTop = last.filter((s) => s.weightKg === top)
-  const neededSets = target?.sets ?? atTop.length
+  const neededSets = target?.scheme === 'topset' ? 1 : (target?.sets ?? atTop.length)
   const minReps = Math.min(...atTop.map((s) => s.reps))
   const rirs = atTop.map((s) => s.rir).filter((r): r is number => r !== undefined)
-  const easy = rirs.length > 0 && Math.min(...rirs) >= 3
+  // Deutlich mehr Reserve als geplant: doppelte Steigerung
+  const easy = rirs.length > 0 && Math.min(...rirs) >= (target?.rirTarget ?? 1) + 2
 
   // Körpergewicht: nur Wiederholungen steigern
   if (inc === 0) {
@@ -167,16 +178,19 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
   const plans = alive(data.plans).filter((p) => p.active)
   const days = alive(data.planDays)
   const pes = alive(data.planExercises)
+  const activeDayIds = new Set(days.filter((d) => plans.some((p) => p.id === d.planId)).map((d) => d.id))
+  const activePes = pes.filter((pe) => activeDayIds.has(pe.planDayId))
   for (const plan of plans) {
-    lines.push('', `Plan "${plan.name}":`)
+    const bw = blockWeek(plan, now)
+    const block = bw ? `, Woche ${bw.week} von ${bw.of}${bw.deload ? ' (Deload-Woche)' : ''}` : ''
+    lines.push('', `Plan "${plan.name}" (Ziel: ${plan.goal}${block}):`)
     for (const d of days.filter((x) => x.planId === plan.id).sort((a, b) => a.order - b.order)) {
       const items = pes
         .filter((pe) => pe.planDayId === d.id)
         .sort((a, b) => a.order - b.order)
         .map((pe) => {
           const name = exById.get(pe.exerciseId)?.name ?? '?'
-          const w = pe.targetWeightKg ? `, Ziel ${fmt(pe.targetWeightKg)} kg` : ''
-          return `${name} ${pe.sets}×${pe.repMin}–${pe.repMax}${w}`
+          return `${name} ${describeTarget(pe)}`
         })
       lines.push(`- ${d.name}: ${items.join('; ') || '(leer)'}`)
     }
@@ -186,6 +200,7 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
   const byExercise = new Map<string, SetEntry[]>()
   for (const s of sets) byExercise.set(s.exerciseId, [...(byExercise.get(s.exerciseId) ?? []), s])
   const sessionStart = new Map(sessions.map((s) => [s.id, s.startedAt]))
+  const deloadIds = new Set(sessions.filter((s) => s.deload === 1).map((s) => s.id))
   const ordered = [...byExercise.entries()]
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, 30)
@@ -201,10 +216,14 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
         .sort((a, b) => a.setNumber - b.setNumber)
         .map((s) => `${fmt(s.weightKg)}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`)
         .join(', ')
-      return `${date}: ${setsText}`
+      return `${date}${deloadIds.has(g[0].sessionId) ? ' (Deload)' : ''}: ${setsText}`
     })
-    const pe = pes.find((p) => p.exerciseId === exerciseId)
-    const sug = suggestNext(groups, pe, ex)
+    const pe = activePes.find((p) => p.exerciseId === exerciseId)
+    const sug = suggestNext(
+      groups.filter((g) => !deloadIds.has(g[0].sessionId)),
+      pe,
+      ex,
+    )
     lines.push(`- ${ex.name} [${ex.muscleGroup}, ${ex.equipment}]: ${parts.join(' | ')} → ${sug.text}`)
   }
   return lines.join('\n')

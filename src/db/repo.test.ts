@@ -3,14 +3,18 @@ import { IronymousDB } from './db'
 import {
   addPlanDay,
   addPlanExercise,
+  applyGoalDefaults,
   addSet,
   createPlan,
   deleteSet,
   finishSession,
   getActiveSession,
+  getExerciseHistory,
   getLastSetsForExercise,
   getSessionSets,
   startSession,
+  updatePlan,
+  updatePlanExercise,
 } from './repo'
 
 let db: IronymousDB
@@ -98,5 +102,52 @@ describe('Verlauf bearbeiten', () => {
     await deleteSession(s.id, db)
     expect((await db.sessions.get(s.id))!.deleted).toBe(1)
     expect(await getSessionSets(s.id, db)).toHaveLength(0)
+  })
+})
+
+describe('Plan als Vorlage, Training als Protokoll', () => {
+  it('kopiert die Sollwerte beim Start, spätere Planänderungen ändern das Training nicht', async () => {
+    const plan = await createPlan('PPL', db)
+    const d = await addPlanDay(plan.id, 'Push', db)
+    const pe = await addPlanExercise({ planDayId: d.id, exerciseId: bench }, db)
+    const s = await startSession(d.id, db)
+    expect(s.planId).toBe(plan.id)
+    expect(s.targets).toEqual([expect.objectContaining({ exerciseId: bench, sets: 3, repMin: 8, repMax: 12 })])
+    await updatePlanExercise(pe.id, { sets: 6 }, db)
+    expect((await db.sessions.get(s.id))?.targets?.[0].sets).toBe(3)
+  })
+
+  it('lässt dieselbe Übung nur einmal pro Tag zu', async () => {
+    const plan = await createPlan('PPL', db)
+    const d = await addPlanDay(plan.id, 'Push', db)
+    const a = await addPlanExercise({ planDayId: d.id, exerciseId: bench }, db)
+    const b = await addPlanExercise({ planDayId: d.id, exerciseId: bench }, db)
+    expect(b.id).toBe(a.id)
+    expect(await db.planExercises.count()).toBe(1)
+  })
+
+  it('nimmt Standardwerte aus dem Ziel und kann sie auf den ganzen Plan anwenden', async () => {
+    const plan = await createPlan('Kraft', db)
+    const d = await addPlanDay(plan.id, 'A', db)
+    const first = await addPlanExercise({ planDayId: d.id, exerciseId: bench }, db)
+    await updatePlan(plan.id, { goal: 'Kraft' }, db)
+    const second = await addPlanExercise({ planDayId: d.id, exerciseId: squat }, db)
+    expect(second).toMatchObject({ sets: 5, repMin: 3, repMax: 5, restSeconds: 180, rirTarget: 2 })
+    expect(await applyGoalDefaults(plan.id, db)).toBe(2)
+    expect(await db.planExercises.get(first.id)).toMatchObject({ sets: 5, repMin: 3, repMax: 5 })
+  })
+
+  it('startet in der Deload-Woche mit halben Sätzen und lässt das Training aus der Progression', async () => {
+    const plan = await createPlan('Block', db)
+    const d = await addPlanDay(plan.id, 'A', db)
+    await addPlanExercise({ planDayId: d.id, exerciseId: bench, sets: 4 }, db)
+    // Block mit 4 Wochen, vor gut 3 Wochen begonnen: jetzt Woche 4 = Deload
+    await updatePlan(plan.id, { blockWeeks: 4, blockStartedAt: Date.now() - 3 * 7 * 86_400_000 - 1000 }, db)
+    const s = await startSession(d.id, db)
+    expect(s.deload).toBe(1)
+    expect(s.targets?.[0].sets).toBe(2)
+    await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 50, reps: 8 }, db)
+    await finishSession(s.id, db)
+    expect(await getExerciseHistory(bench, undefined, 4, db)).toEqual([])
   })
 })

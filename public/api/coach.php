@@ -10,7 +10,7 @@
  * Anfrage (POST, JSON):
  *   { "id": "<64 hex>", "token": "<64 hex>", "summary": "...", "messages": [{ "role": "user"|"assistant", "content": "..." }] }
  * Antwort:
- *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason" }], "budget": { "usedUsd", "limitUsd" } }
+ *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason", "day" }], "budget": { "usedUsd", "limitUsd" } }
  */
 
 declare(strict_types=1);
@@ -100,7 +100,9 @@ Du bist der Krafttrainings-Coach in der App Ironymous. Antworte auf Deutsch, kna
 Du bekommst eine anonyme Zusammenfassung der letzten Trainings (Übungen, Sätze, Gewichte, Wiederholungen, RIR = Wiederholungen in Reserve) und den aktuellen Plan.
 Grundsätze: doppelte Progression (erst Wiederholungen bis zum oberen Ende, dann Gewicht erhöhen), sinnvolle Steigerungen (Grundübungen 2,5 kg, Isolationsübungen 1–2 kg),
 Deload um etwa 10 % nach mehreren Stagnationen, ausgewogenes Volumen pro Muskelgruppe. Gib keine medizinischen Diagnosen; bei Schmerzen rate zu ärztlicher Abklärung.
+Beachte das Ziel des Plans (Kraft, Muskelaufbau, Allgemein), die Woche im Trainingsblock und die Deload-Woche. Deload-Trainings sind im Verlauf markiert und zählen nicht als Stagnation.
 Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung.
+Trage in "day" exakt den Namen des Trainingstags ein, für den die Änderung gilt (leer, wenn die Übung nur an einem Tag vorkommt).
 Ohne konkrete Planänderung bleibt "proposals" leer. Das Feld "reply" ist deine Antwort an den Nutzer (Markdown erlaubt).
 TXT;
 
@@ -119,8 +121,9 @@ $schema = [
                     'repMax' => ['type' => 'integer'],
                     'targetWeightKg' => ['type' => 'number'],
                     'reason' => ['type' => 'string'],
+                    'day' => ['type' => 'string'],
                 ],
-                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason'],
+                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason', 'day'],
                 'additionalProperties' => false,
             ],
         ],

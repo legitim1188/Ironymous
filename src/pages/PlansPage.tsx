@@ -2,6 +2,7 @@ import { useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import {
+  applyGoalDefaults,
   addPlanDay,
   addPlanExercise,
   createPlan,
@@ -15,9 +16,11 @@ import {
   reorderPlanDays,
   reorderPlanExercises,
   restorePlanItem,
+  updatePlan,
   updatePlanExercise,
 } from '../db/repo'
-import type { PlanDay, PlanExercise } from '../db/types'
+import type { Plan, PlanDay, PlanExercise, PlanGoal, SetScheme } from '../db/types'
+import { blockWeek, GOAL_DEFAULTS, GOAL_HINT, mondayOf } from '../lib/plan'
 import ExercisePicker from '../components/ExercisePicker'
 import Icon from '../components/Icon'
 import { confirmDialog, showToast } from '../ui/overlay'
@@ -73,6 +76,8 @@ export default function PlansPage() {
             >
               <Icon name="chevron" size={20} />
               <h3>{plan.name}</h3>
+              <span className="pill">{plan.goal}</span>
+              {!plan.active && <span className="pill">inaktiv</span>}
             </button>
             <button
               className="icon-button neutral"
@@ -107,7 +112,7 @@ export default function PlansPage() {
               <Icon name="trash" size={18} />
             </button>
           </header>
-          {openId === plan.id && <PlanEditor planId={plan.id} />}
+          {openId === plan.id && <PlanEditor plan={plan} />}
         </article>
       ))}
     </section>
@@ -182,7 +187,76 @@ function Sortable<T extends { id: string }>(props: {
   )
 }
 
-function PlanEditor({ planId }: { planId: string }) {
+const GOALS: PlanGoal[] = ['Kraft', 'Muskelaufbau', 'Allgemein']
+const BLOCKS = [0, 4, 5, 6, 8]
+
+function PlanSettings({ plan }: { plan: Plan }) {
+  const block = blockWeek(plan)
+  return (
+    <div className="plan-settings">
+      <label className="num-field">
+        <span className="muted small">Ziel</span>
+        <select
+          value={plan.goal}
+          onChange={async (e) => {
+            const goal = e.target.value as PlanGoal
+            await updatePlan(plan.id, { goal })
+            const d = GOAL_DEFAULTS[goal]
+            const ok = await confirmDialog({
+              title: `Ziel „${goal}“`,
+              message: `Neue Übungen bekommen ab jetzt ${GOAL_HINT[goal]} und RIR-Ziel ${d.rirTarget}. Sollen auch die Übungen, die schon im Plan stehen, diese Werte bekommen?`,
+              confirmLabel: 'Alle anpassen',
+              cancelLabel: 'Nur neue',
+            })
+            if (!ok) return
+            const n = await applyGoalDefaults(plan.id)
+            showToast(`${n} ${n === 1 ? 'Übung' : 'Übungen'} angepasst`)
+          }}
+        >
+          {GOALS.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="num-field">
+        <span className="muted small">Trainingsblock</span>
+        <select
+          value={plan.blockWeeks ?? 0}
+          onChange={(e) => {
+            const weeks = Number(e.target.value)
+            void updatePlan(plan.id, { blockWeeks: weeks, blockStartedAt: weeks ? mondayOf(Date.now()) : undefined })
+          }}
+        >
+          {BLOCKS.map((w) => (
+            <option key={w} value={w}>
+              {w === 0 ? 'Aus' : `${w} Wochen (${w - 1} + 1 Deload)`}
+            </option>
+          ))}
+        </select>
+      </label>
+      {block && (
+        <span className="small">
+          <span className={block.deload ? 'block-week deload' : 'block-week'}>
+            Woche {block.week} von {block.of}
+            {block.deload ? ' · Deload' : ''}
+          </span>{' '}
+          <button className="link" onClick={() => void updatePlan(plan.id, { blockStartedAt: mondayOf(Date.now()) })}>
+            Neu starten
+          </button>
+        </span>
+      )}
+      <label className="switch compact">
+        <input type="checkbox" checked={plan.active === 1} onChange={(e) => void updatePlan(plan.id, { active: e.target.checked ? 1 : 0 })} />
+        <span>Aktiv (beim Training und beim Coach)</span>
+      </label>
+    </div>
+  )
+}
+
+function PlanEditor({ plan }: { plan: Plan }) {
+  const planId = plan.id
   const days = useLiveQuery(() => getPlanDays(planId), [planId])
   const [dayName, setDayName] = useState('')
 
@@ -195,6 +269,7 @@ function PlanEditor({ planId }: { planId: string }) {
 
   return (
     <div>
+      <PlanSettings plan={plan} />
       {days && days.length > 0 && (
         <Sortable items={days} label={(d) => `Tag ${d.name}`} onReorder={(ids) => void reorderPlanDays(ids)} className="days">
           {(d, controls) => <DayEditor day={d} controls={controls} />}
@@ -308,6 +383,46 @@ function PlanExerciseRow({ pe, name, controls }: { pe: PlanExercise; name: strin
           />
         </label>
         {num('restSeconds', 'Pause s', '4.5rem')}
+      </span>
+      <span className="plan-row-extra">
+        <label className="num-field">
+          <span className="muted small">Sätze als</span>
+          <select
+            value={pe.scheme ?? 'gerade'}
+            onChange={(e) => void updatePlanExercise(pe.id, { scheme: e.target.value as SetScheme })}
+          >
+            <option value="gerade">Alle gleich schwer</option>
+            <option value="topset">1 Top-Set + Back-off</option>
+          </select>
+        </label>
+        {pe.scheme === 'topset' && (
+          <label className="num-field">
+            <span className="muted small">Back-off −%</span>
+            <input
+              inputMode="numeric"
+              style={{ width: '4rem' }}
+              value={pe.backoffPercent ?? 10}
+              onChange={(e) => {
+                const v = parseInt(e.target.value, 10)
+                if (Number.isFinite(v) && v > 0 && v < 50) void updatePlanExercise(pe.id, { backoffPercent: v })
+              }}
+            />
+          </label>
+        )}
+        <label className="num-field">
+          <span className="muted small">RIR-Ziel</span>
+          <select
+            value={pe.rirTarget ?? ''}
+            onChange={(e) => void updatePlanExercise(pe.id, { rirTarget: e.target.value === '' ? undefined : Number(e.target.value) })}
+          >
+            <option value="">–</option>
+            {[0, 1, 2, 3, 4].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
       </span>
       <button
         className="icon-button"
