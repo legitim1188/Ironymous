@@ -96,13 +96,15 @@ export default function CoachPage() {
             {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
             {m.proposals?.map((p, j) => (
               <div key={j} className="proposal">
-                <span>
-                  <strong>{p.exercise}</strong>: {p.sets} × {p.repMin}–{p.repMax}
-                  {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
-                  {p.reason && <span className="muted small"> · {p.reason}</span>}
+                <span className="proposal-text">
+                  <span>
+                    <strong>{p.exercise}</strong>: {p.sets} × {p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}
+                    {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
+                  </span>
+                  {p.reason && <span className="muted small">{p.reason}</span>}
                 </span>
                 {p.applied ? (
-                  <span className="muted small">übernommen ✓</span>
+                  <span className="proposal-done small">Übernommen ✓</span>
                 ) : (
                   <button onClick={() => apply(i, j, p)}>Übernehmen</button>
                 )}
