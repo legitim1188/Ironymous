@@ -22,6 +22,8 @@ import ExercisePicker from '../components/ExercisePicker'
 import Icon from '../components/Icon'
 import { confirmDialog, showToast } from '../ui/overlay'
 import { EmptyState, Skeleton } from '../ui/Skeleton'
+import CoachButton from '../coach/CoachButton'
+import { dayTopic, planTopic } from '../coach/topics'
 
 const move = <T,>(list: T[], from: number, to: number): T[] => {
   const next = [...list]
@@ -74,6 +76,7 @@ export default function PlansPage() {
               <Icon name="chevron" size={20} />
               <h3>{plan.name}</h3>
             </button>
+            <CoachButton small label="" topic={() => planTopic(plan.id, plan.name)} />
             <button
               className="icon-button neutral"
               aria-label={`Plan ${plan.name} duplizieren`}
@@ -107,7 +110,7 @@ export default function PlansPage() {
               <Icon name="trash" size={18} />
             </button>
           </header>
-          {openId === plan.id && <PlanEditor planId={plan.id} />}
+          {openId === plan.id && <PlanEditor planId={plan.id} planName={plan.name} />}
         </article>
       ))}
     </section>
@@ -182,7 +185,7 @@ function Sortable<T extends { id: string }>(props: {
   )
 }
 
-function PlanEditor({ planId }: { planId: string }) {
+function PlanEditor({ planId, planName }: { planId: string; planName: string }) {
   const days = useLiveQuery(() => getPlanDays(planId), [planId])
   const [dayName, setDayName] = useState('')
 
@@ -197,7 +200,7 @@ function PlanEditor({ planId }: { planId: string }) {
     <div>
       {days && days.length > 0 && (
         <Sortable items={days} label={(d) => `Tag ${d.name}`} onReorder={(ids) => void reorderPlanDays(ids)} className="days">
-          {(d, controls) => <DayEditor day={d} controls={controls} />}
+          {(d, controls) => <DayEditor day={d} planName={planName} controls={controls} />}
         </Sortable>
       )}
       <form className="row-form add-day" onSubmit={add}>
@@ -215,7 +218,7 @@ function PlanEditor({ planId }: { planId: string }) {
   )
 }
 
-function DayEditor({ day, controls }: { day: PlanDay; controls: ReactNode }) {
+function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string; controls: ReactNode }) {
   const items = useLiveQuery(() => getPlanExercises(day.id), [day.id])
   const names = useLiveQuery(async () => {
     const all = await db.exercises.toArray()
@@ -228,6 +231,7 @@ function DayEditor({ day, controls }: { day: PlanDay; controls: ReactNode }) {
       <div className="card-head">
         {controls}
         <h4>{day.name}</h4>
+        <CoachButton small label="" topic={() => dayTopic(day.planId, planName, day.id, day.name)} />
         <button
           className="icon-button"
           aria-label={`Tag ${day.name} löschen`}

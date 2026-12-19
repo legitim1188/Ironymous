@@ -12,6 +12,8 @@ import { confirmDialog } from '../ui/overlay'
 import { unlockAudio } from '../lib/feedback'
 import { useSettings } from '../lib/settings'
 import { useWakeLock } from '../lib/useWakeLock'
+import CoachButton from '../coach/CoachButton'
+import { trainingTopic } from '../coach/topics'
 
 export default function SessionView({ session, onFinished }: { session: Session; onFinished: (id: string) => void }) {
   const sets = useLiveQuery(() => getSessionSets(session.id), [session.id]) ?? []
@@ -19,10 +21,11 @@ export default function SessionView({ session, onFinished }: { session: Session;
     async () => (session.planDayId ? getPlanExercises(session.planDayId) : []),
     [session.planDayId],
   )
-  const dayName = useLiveQuery(
-    async () => (session.planDayId ? (await db.planDays.get(session.planDayId))?.name : undefined),
+  const day = useLiveQuery(
+    async () => (session.planDayId ? await db.planDays.get(session.planDayId) : undefined),
     [session.planDayId],
   )
+  const dayName = day?.name
   const [picking, setPicking] = useState(false)
   const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
   const { keepAwake } = useSettings()
@@ -53,9 +56,12 @@ export default function SessionView({ session, onFinished }: { session: Session;
             Seit {started} Uhr · {working} {working === 1 ? 'Satz' : 'Sätze'}
           </p>
         </div>
-        <button className="secondary" onClick={finish}>
-          Beenden
-        </button>
+        <div className="session-actions">
+          <CoachButton topic={() => trainingTopic(session.id, dayName, day?.planId)} />
+          <button className="secondary" onClick={finish}>
+            Beenden
+          </button>
+        </div>
       </div>
 
       {rest && (
@@ -78,6 +84,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           exerciseId={id}
           sets={sets.filter((s) => s.exerciseId === id)}
           target={targets?.find((t) => t.exerciseId === id)}
+          planId={day?.planId}
           onSetSaved={(seconds) => {
             unlockAudio()
             setRest({ startedAt: Date.now(), seconds })

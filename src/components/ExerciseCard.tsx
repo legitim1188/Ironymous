@@ -9,12 +9,16 @@ import { showToast } from '../ui/overlay'
 import type { Exercise, PlanExercise, SetEntry } from '../db/types'
 import Stepper from './Stepper'
 import Icon from './Icon'
+import CoachButton from '../coach/CoachButton'
+import { exerciseTopic } from '../coach/topics'
 
 interface Props {
   sessionId: string
   exerciseId: string
   sets: SetEntry[]
   target?: PlanExercise
+  /** Plan des laufenden Trainings, für Coach-Vorschläge */
+  planId?: string
   onSetSaved: (restSeconds: number) => void
 }
 
@@ -26,7 +30,7 @@ function removeSet(s: SetEntry) {
 }
 
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
-export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSetSaved }: Props) {
+export default function ExerciseCard({ sessionId, exerciseId, sets, target, planId, onSetSaved }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
   const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
@@ -56,6 +60,11 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, onSe
             {working.length}/{target.sets} · {target.repMin}–{target.repMax} Wdh.
           </span>
         )}
+        <CoachButton
+          small
+          label=""
+          topic={() => exerciseTopic(sessionId, exerciseId, exercise?.name ?? 'Übung', planId)}
+        />
       </header>
       {lastWorking && lastWorking.length > 0 && (
         <p className="muted small">

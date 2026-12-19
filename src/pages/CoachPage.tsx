@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { askCoach, applyProposal, currentSummary, loadChat, saveChat, type ChatMessage, type Proposal } from '../coach/client'
+import { currentSummary } from '../coach/client'
+import CoachChat from '../coach/CoachChat'
+import { clearChat, useCoach } from '../coach/store'
 import { loadConfig } from '../sync/sync'
 
 const QUICK = [
@@ -14,60 +16,17 @@ const fmt = (n: number) => n.toLocaleString('de-DE')
 
 /** KI-Coach: Chat mit anonymer Zusammenfassung, Planvorschläge zum Übernehmen. */
 export default function CoachPage() {
-  const [messages, setMessages] = useState<ChatMessage[]>(loadChat)
-  const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [budget, setBudget] = useState<{ usedUsd: number; limitUsd: number }>()
+  const { messages, budget } = useCoach()
   const [showSummary, setShowSummary] = useState(false)
   const summary = useLiveQuery(() => (showSummary ? currentSummary() : Promise.resolve('')), [showSummary])
   const paired = loadConfig() !== null
-  const endRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    saveChat(messages)
-    endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
-  }, [messages])
-
-  async function send(text: string) {
-    const question = text.trim()
-    if (!question || busy) return
-    const next: ChatMessage[] = [...messages, { role: 'user', content: question }]
-    setMessages(next)
-    setInput('')
-    setError('')
-    setBusy(true)
-    try {
-      const res = await askCoach(next)
-      setMessages([...next, { role: 'assistant', content: res.reply, proposals: res.proposals }])
-      if (res.budget) setBudget(res.budget)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setMessages(messages)
-      setInput(question)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function apply(msgIndex: number, propIndex: number, p: Proposal) {
-    const n = await applyProposal(p)
-    setMessages((prev) =>
-      prev.map((m, i) =>
-        i === msgIndex
-          ? { ...m, proposals: m.proposals?.map((x, j) => (j === propIndex ? { ...x, applied: n > 0 } : x)) }
-          : m,
-      ),
-    )
-    if (n === 0) setError(`„${p.exercise}“ steht in keinem aktiven Plan. Lege die Übung unter „Pläne“ an.`)
-  }
 
   return (
     <section className="coach">
       <h1>Coach</h1>
       <p className="muted">
         Der Coach sieht nur eine anonyme Zusammenfassung deiner Trainings: Übungen, Gewichte, Wiederholungen und deinen
-        Plan. Keine Namen, keine Kennungen.{' '}
+        Plan. Keine Namen, keine Kennungen. Du erreichst ihn auch direkt im Training und in deinen Plänen.{' '}
         <button className="link" onClick={() => setShowSummary((v) => !v)}>
           {showSummary ? 'Zusammenfassung ausblenden' : 'Zusammenfassung ansehen'}
         </button>
@@ -81,67 +40,11 @@ export default function CoachPage() {
         </p>
       )}
 
-      <div className="coach-chat" aria-live="polite">
-        {messages.length === 0 && (
-          <div className="chips">
-            {QUICK.map((q) => (
-              <button key={q} className="secondary" disabled={!paired || busy} onClick={() => send(q)}>
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>
-            {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
-            {m.proposals?.map((p, j) => (
-              <div key={j} className="proposal">
-                <span>
-                  <strong>{p.exercise}</strong>: {p.sets} × {p.repMin}–{p.repMax}
-                  {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
-                  {p.reason && <span className="muted small"> · {p.reason}</span>}
-                </span>
-                {p.applied ? (
-                  <span className="muted small">übernommen ✓</span>
-                ) : (
-                  <button onClick={() => apply(i, j, p)}>Übernehmen</button>
-                )}
-              </div>
-            ))}
-          </div>
-        ))}
-        {busy && <div className="bubble assistant muted">Coach denkt nach …</div>}
-        <div ref={endRef} />
-      </div>
+      <CoachChat quick={QUICK} />
 
-      {error && <p className="error">{error}</p>}
-
-      <form
-        className="coach-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          send(input)
-        }}
-      >
-        <textarea
-          value={input}
-          placeholder="Frag deinen Coach …"
-          disabled={!paired}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              send(input)
-            }
-          }}
-        />
-        <button type="submit" disabled={!paired || busy || !input.trim()}>
-          Senden
-        </button>
-      </form>
       <p className="muted small">
         {messages.length > 0 && (
-          <button className="link" onClick={() => setMessages([])}>
+          <button className="link" onClick={clearChat}>
             Neues Gespräch
           </button>
         )}
@@ -153,40 +56,5 @@ export default function CoachPage() {
         )}
       </p>
     </section>
-  )
-}
-
-/** Sehr kleiner Markdown-Renderer (Absätze, Listen, fett). Erzeugt nur React-Elemente, kein HTML. */
-function Markdown({ text }: { text: string }) {
-  const blocks = text.split(/\n{2,}/)
-  return (
-    <>
-      {blocks.map((block, i) => {
-        const lines = block.split('\n')
-        if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l))) {
-          const ordered = /^\s*\d+\./.test(lines[0])
-          const items = lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>)
-          return ordered ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>
-        }
-        const heading = /^#{1,4}\s+(.*)$/.exec(lines[0])
-        if (heading && lines.length === 1) return <h3 key={i}>{inline(heading[1])}</h3>
-        return (
-          <p key={i}>
-            {lines.map((l, j) => (
-              <Fragment key={j}>
-                {j > 0 && <br />}
-                {inline(l.replace(/^#{1,4}\s+/, ''))}
-              </Fragment>
-            ))}
-          </p>
-        )
-      })}
-    </>
-  )
-}
-
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : part,
   )
 }

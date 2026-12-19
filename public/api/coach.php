@@ -101,6 +101,8 @@ Du bekommst eine anonyme Zusammenfassung der letzten Trainings (Übungen, Sätze
 Grundsätze: doppelte Progression (erst Wiederholungen bis zum oberen Ende, dann Gewicht erhöhen), sinnvolle Steigerungen (Grundübungen 2,5 kg, Isolationsübungen 1–2 kg),
 Deload um etwa 10 % nach mehreren Stagnationen, ausgewogenes Volumen pro Muskelgruppe. Gib keine medizinischen Diagnosen; bei Schmerzen rate zu ärztlicher Abklärung.
 Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung.
+Beginnt eine Frage mit "[Kontext: …]", kommt sie direkt aus dem laufenden Training oder aus einem geöffneten Plan; beziehe dich darauf.
+Während eines Trainings antworte besonders kurz (2–4 Sätze). Bei einer Frage zu einem Plan beziehen sich Vorschläge nur auf Übungen dieses Plans.
 Ohne konkrete Planänderung bleibt "proposals" leer. Das Feld "reply" ist deine Antwort an den Nutzer (Markdown erlaubt).
 TXT;
 
