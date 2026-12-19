@@ -108,14 +108,17 @@ export default function CoachPage() {
             {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
             {m.proposals?.map((p, j) => (
               <div key={j} className="proposal">
-                <span>
-                  <strong>{p.exercise}</strong>: {p.sets} × {p.repMin}–{p.repMax}
-                  {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
-                  {p.day && <span className="muted small"> ({p.day})</span>}
-                  {p.reason && <span className="muted small"> · {p.reason}</span>}
+                <span className="proposal-text">
+                  <span>
+                    <strong>{p.exercise}</strong>
+                    {p.day && <> ({p.day})</>}: {p.sets} × {p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}
+                    {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
+                  </span>
+                  {p.reason && <span className="muted small">{p.reason}</span>}
+                  {p.appliedTo && <span className="muted small">Übernommen in {p.appliedTo}</span>}
                 </span>
                 {p.applied ? (
-                  <span className="muted small">übernommen{p.appliedTo ? ` in ${p.appliedTo}` : ''} ✓</span>
+                  <span className="proposal-done small">Übernommen ✓</span>
                 ) : choices[`${i}-${j}`] ? (
                   <span className="proposal-choices">
                     <span className="muted small">Steht an mehreren Tagen. Wo übernehmen?</span>
