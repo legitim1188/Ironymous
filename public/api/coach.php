@@ -3,7 +3,8 @@
  * Ironymous Coach-Proxy.
  *
  * Leitet eine anonymisierte Trainingszusammenfassung an die Claude API weiter.
- * Der API-Schlüssel liegt nur auf dem Server (config.local.php, beim Deploy aus einem GitHub-Secret erzeugt).
+ * Weg: eigenes Gateway (COACH_GATEWAY_URL, z. B. Bifrost mit Bedrock) oder direkt die Claude API.
+ * Schlüssel liegen nur auf dem Server (config.local.php, beim Deploy aus einem GitHub-Secret erzeugt).
  * Zugriff nur mit gültiger Sync-Kennung (Tresor-ID + Token), damit Fremde das Budget nicht verbrauchen.
  *
  * Anfrage (POST, JSON):
@@ -29,10 +30,16 @@ if (PHP_VERSION_ID < 80100) {
 }
 
 $config = is_file(__DIR__ . '/config.local.php') ? (array)(require __DIR__ . '/config.local.php') : [];
-$apiKey = (string)($config['anthropic_api_key'] ?? getenv('ANTHROPIC_API_KEY') ?: '');
+$cfg = static fn(string $key, string $env): string => trim((string)(($config[$key] ?? '') ?: (getenv($env) ?: '')));
+// Weg 1: eigenes LLM-Gateway (z. B. Bifrost mit AWS Bedrock), Anthropic-kompatibler Endpunkt
+$gatewayUrl = rtrim($cfg('gateway_url', 'COACH_GATEWAY_URL'), '/');
+$gatewayKey = $cfg('gateway_key', 'COACH_GATEWAY_KEY');
+// Weg 2: direkt die Claude API
+$apiKey = $cfg('anthropic_api_key', 'ANTHROPIC_API_KEY');
+$model = $cfg('model', 'COACH_MODEL') ?: MODEL;
 $limitUsd = (float)($config['monthly_budget_usd'] ?? 5.0);
-if ($apiKey === '') {
-    fail(503, 'Coach ist noch nicht eingerichtet (API-Schlüssel fehlt auf dem Server).');
+if ($gatewayUrl === '' && $apiKey === '') {
+    fail(503, 'Coach ist noch nicht eingerichtet (Gateway oder API-Schlüssel fehlt auf dem Server).');
 }
 
 $req = readRequest(200_000);
@@ -119,20 +126,36 @@ $schema = [
 $messages[0]['content'] = "Meine Trainingsdaten (anonym):\n\n" . ($summary !== '' ? $summary : '(noch keine Daten)')
     . "\n\n---\n\n" . $messages[0]['content'];
 
+$format = ['type' => 'json_schema', 'schema' => $schema];
 try {
-    $client = new \Anthropic\Client(
-        apiKey: $apiKey,
-        baseUrl: getenv('ANTHROPIC_BASE_URL') ?: null,
-    );
-    $response = $client->beta->messages->create(
-        maxTokens: 8000,
-        messages: $messages,
-        model: MODEL,
-        system: $system,
-        outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => $schema]],
-        fallbacks: 'default',
-        betas: ['server-side-fallback-2026-07-01'],
-    );
+    if ($gatewayUrl !== '') {
+        $client = new \Anthropic\Client(authToken: $gatewayKey !== '' ? $gatewayKey : null, apiKey: null, baseUrl: $gatewayUrl);
+        $call = static fn(array $outputConfig, string $sys) => $client->messages->create(
+            maxTokens: 8000,
+            messages: $messages,
+            model: $model,
+            system: $sys,
+            outputConfig: $outputConfig ?: null,
+        );
+        try {
+            $response = $call(['effort' => 'low', 'format' => $format], $system);
+        } catch (\Anthropic\Core\Exceptions\BadRequestException $e) {
+            // Falls Gateway oder Modell strukturierte Ausgaben nicht kennt: JSON per Anweisung
+            error_log('Ironymous coach: Gateway ohne strukturierte Ausgabe, zweiter Versuch: ' . $e->getMessage());
+            $response = $call([], $system . "\nAntworte ausschließlich mit einem JSON-Objekt nach diesem Schema, ohne Text davor oder danach:\n" . json_encode($schema));
+        }
+    } else {
+        $client = new \Anthropic\Client(apiKey: $apiKey, baseUrl: getenv('ANTHROPIC_BASE_URL') ?: null);
+        $response = $client->beta->messages->create(
+            maxTokens: 8000,
+            messages: $messages,
+            model: $model,
+            system: $system,
+            outputConfig: ['effort' => 'low', 'format' => $format],
+            fallbacks: 'default',
+            betas: ['server-side-fallback-2026-07-01'],
+        );
+    }
 } catch (\Throwable $e) {
     error_log('Ironymous coach: ' . get_class($e) . ': ' . $e->getMessage());
     fail(502, 'Der Coach ist gerade nicht erreichbar. Bitte später nochmal versuchen.');
@@ -159,6 +182,9 @@ foreach ($response->content as $block) {
     }
 }
 $out = json_decode($text, true);
+if (!is_array($out) && ($a = strpos($text, '{')) !== false && ($b = strrpos($text, '}')) !== false) {
+    $out = json_decode(substr($text, $a, $b - $a + 1), true);
+}
 if (!is_array($out) || !isset($out['reply'])) {
     fail(502, $response->stopReason === 'max_tokens' ? 'Die Antwort war zu lang. Bitte enger fragen.' : 'Unerwartete Antwort vom Coach.');
 }
