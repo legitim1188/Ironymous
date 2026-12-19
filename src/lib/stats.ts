@@ -102,3 +102,35 @@ export function personalRecords(exercises: Exercise[], sessions: Session[], sets
   }
   return result.sort((a, b) => b.lastDate - a.lastDate)
 }
+
+/** Arbeitssätze je Muskelgruppe und Woche (für die Heatmap), die letzten `weeks` Wochen. */
+export function muscleHeatmap(
+  exercises: Exercise[],
+  sessions: Session[],
+  sets: SetEntry[],
+  weeks = 12,
+  now = Date.now(),
+): { weekStarts: number[]; rows: { group: string; counts: number[]; total: number }[] } {
+  const current = weekStart(now)
+  const weekStarts = Array.from({ length: weeks }, (_, i) => current - (weeks - 1 - i) * 7 * DAY)
+  const started = new Map(sessions.filter((s) => !s.deleted && s.endedAt).map((s) => [s.id, s.startedAt]))
+  const groupOf = new Map(exercises.map((e) => [e.id, e.muscleGroup as string]))
+  const rows = new Map<string, number[]>()
+  for (const s of sets) {
+    if (s.deleted || s.warmup) continue
+    const t = started.get(s.sessionId)
+    const group = groupOf.get(s.exerciseId)
+    if (t === undefined || !group) continue
+    const i = Math.floor((weekStart(t) - weekStarts[0]) / (7 * DAY) + 0.5)
+    if (i < 0 || i >= weeks) continue
+    const counts = rows.get(group) ?? Array(weeks).fill(0)
+    counts[i]++
+    rows.set(group, counts)
+  }
+  return {
+    weekStarts,
+    rows: [...rows.entries()]
+      .map(([group, counts]) => ({ group, counts, total: counts.reduce((a, b) => a + b, 0) }))
+      .sort((a, b) => b.total - a.total),
+  }
+}

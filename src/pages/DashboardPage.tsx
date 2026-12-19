@@ -3,87 +3,113 @@ import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
-import { exerciseHistory, personalRecords, weeklySummary } from '../lib/stats'
+import { exerciseHistory, muscleHeatmap, personalRecords, weeklySummary } from '../lib/stats'
 import { groupBySession, suggestNext } from '../lib/coach'
+import { useChartColors } from '../lib/useChartColors'
+import { EmptyState, Skeleton } from '../ui/Skeleton'
 
-const ACCENT = '#3ddc84'
-const SECOND = '#6ea8ff'
-const GRID = '#262b33'
-const AXIS = '#8b93a1'
-const TOOLTIP = { background: '#1c2027', border: '1px solid #353b45', borderRadius: 10 }
 const dateShort = (ms: number) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
 const kg = (n: number) => `${n.toLocaleString('de-DE')} kg`
+const RANGES = [
+  { weeks: 4, label: '4 Wochen' },
+  { weeks: 13, label: '3 Monate' },
+  { weeks: 52, label: '1 Jahr' },
+] as const
 
 export default function DashboardPage() {
+  const c = useChartColors()
+  const [range, setRange] = useState<number>(13)
+  const [groupFilter, setGroupFilter] = useState<string>('')
   const data = useLiveQuery(async () => ({
     sessions: (await db.sessions.toArray()).filter((s) => !s.deleted && s.endedAt),
     sets: (await db.sets.toArray()).filter((s) => !s.deleted),
     exercises: (await db.exercises.toArray()).filter((e) => !e.deleted),
     planExercises: (await db.planExercises.toArray()).filter((p) => !p.deleted),
   }))
-  const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets) : []), [data])
-  const records = useMemo(() => (data ? personalRecords(data.exercises, data.sessions, data.sets) : []), [data])
+  const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets, range) : []), [data, range])
+  const heat = useMemo(() => (data ? muscleHeatmap(data.exercises, data.sessions, data.sets, range) : undefined), [data, range])
+  const allRecords = useMemo(() => (data ? personalRecords(data.exercises, data.sessions, data.sets) : []), [data])
+  const records = groupFilter ? allRecords.filter((r) => r.exercise.muscleGroup === groupFilter) : allRecords
+  const groups = [...new Set(allRecords.map((r) => r.exercise.muscleGroup))]
   const suggestions = useMemo(() => {
     const map = new Map<string, string>()
     if (!data) return map
     const done = new Set(data.sessions.map((x) => x.id))
-    for (const r of records) {
+    for (const r of allRecords) {
       const sets = data.sets.filter((x) => x.exerciseId === r.exercise.id && done.has(x.sessionId) && !x.warmup)
       const target = data.planExercises.find((p) => p.exerciseId === r.exercise.id)
       map.set(r.exercise.id, suggestNext(groupBySession(sets, 4), target, r.exercise).text)
     }
     return map
-  }, [data, records])
+  }, [data, allRecords])
   const [picked, setPicked] = useState<string>('')
-  const exerciseId = picked || records[0]?.exercise.id || ''
-  const history = useMemo(
-    () => (data && exerciseId ? exerciseHistory(exerciseId, data.sessions, data.sets) : []),
-    [data, exerciseId],
-  )
+  const exerciseId = picked || allRecords[0]?.exercise.id || ''
+  const history = useMemo(() => {
+    if (!data || !exerciseId) return []
+    const from = weeks[0]?.start ?? 0
+    return exerciseHistory(exerciseId, data.sessions, data.sets).filter((p) => p.date >= from)
+  }, [data, exerciseId, weeks])
 
-  if (!data) return null
+  if (!data) return <Skeleton rows={4} />
 
   const thisWeek = weeks.at(-1)
-  const last4 = weeks.slice(-4).reduce((s, w) => s + w.sessions, 0)
+  const inRange = weeks.reduce((s, w) => s + w.sessions, 0)
+  const rangeLabel = RANGES.find((r) => r.weeks === range)?.label ?? ''
   const lastSession = data.sessions.reduce<number | undefined>((m, s) => Math.max(m ?? 0, s.startedAt), undefined)
+  const heatMax = Math.max(1, ...(heat?.rows.flatMap((r) => r.counts) ?? [1]))
 
   if (data.sessions.length === 0) {
     return (
       <section>
         <h1>Dashboard</h1>
-        <p className="muted">
-          Noch keine abgeschlossenen Trainings. Trag dein erstes Training auf dem iPhone ein, oder verbinde dieses Gerät
-          unter <Link to="/daten">Daten</Link> per Sync mit dem iPhone.
-        </p>
+        <EmptyState icon="dashboard" title="Noch keine Trainings">
+          Trag dein erstes Training auf dem iPhone ein, oder verbinde dieses Gerät unter <Link to="/daten">Daten</Link>{' '}
+          per Sync mit dem iPhone. Danach siehst du hier Kraftverlauf, Rekorde und Volumen.
+        </EmptyState>
       </section>
     )
   }
 
   return (
     <section className="dashboard">
-      <h1>Dashboard</h1>
+      <div className="page-head">
+        <h1>Dashboard</h1>
+        <div className="segmented" role="radiogroup" aria-label="Zeitraum">
+          {RANGES.map((r) => (
+            <button
+              key={r.weeks}
+              role="radio"
+              aria-checked={range === r.weeks}
+              className={range === r.weeks ? 'chip active' : 'chip'}
+              onClick={() => setRange(r.weeks)}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="tiles">
         <Tile label="Trainings diese Woche" value={String(thisWeek?.sessions ?? 0)} />
-        <Tile label="Trainings in 4 Wochen" value={String(last4)} />
+        <Tile label={`Trainings in ${rangeLabel}`} value={String(inRange)} />
         <Tile label="Volumen diese Woche" value={kg(thisWeek?.volume ?? 0)} />
         <Tile label="Letztes Training" value={lastSession ? dateShort(lastSession) : '–'} />
       </div>
 
       <div className="panel">
         <h3>Trainings pro Woche</h3>
-        <p className="muted small">Letzte 12 Wochen</p>
+        <p className="muted small">{rangeLabel}</p>
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={weeks} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
-            <CartesianGrid stroke={GRID} vertical={false} />
-            <XAxis dataKey="start" tickFormatter={dateShort} stroke={AXIS} fontSize={12} />
-            <YAxis allowDecimals={false} stroke={AXIS} fontSize={12} />
+            <CartesianGrid stroke={c.grid} vertical={false} />
+            <XAxis dataKey="start" tickFormatter={dateShort} stroke={c.axis} fontSize={12} />
+            <YAxis allowDecimals={false} stroke={c.axis} fontSize={12} />
             <Tooltip
-              cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-              contentStyle={TOOLTIP}
+              cursor={{ fill: c.cursor }}
+              contentStyle={c.tooltip}
               labelFormatter={(v) => `Woche ab ${dateShort(Number(v))}`}
               formatter={(v, name) => (name === 'sessions' ? [v, 'Trainings'] : [kg(Number(v)), 'Volumen'])}
             />
-            <Bar dataKey="sessions" fill={ACCENT} radius={[6, 6, 0, 0]} maxBarSize={36} />
+            <Bar dataKey="sessions" fill={c.accent} radius={[6, 6, 0, 0]} maxBarSize={36} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -92,7 +118,7 @@ export default function DashboardPage() {
         <div className="card-head">
           <h3>Kraftverlauf</h3>
           <select aria-label="Übung" value={exerciseId} onChange={(e) => setPicked(e.target.value)}>
-            {records.map((r) => (
+            {allRecords.map((r) => (
               <option key={r.exercise.id} value={r.exercise.id}>
                 {r.exercise.name}
               </option>
@@ -100,31 +126,68 @@ export default function DashboardPage() {
           </select>
         </div>
         <p className="muted small">
-          <span className="dot" style={{ background: ACCENT }} /> Geschätztes 1RM (bester Satz je Training){'  '}
-          <span className="dot" style={{ background: SECOND }} /> Schwerstes Gewicht
+          <span className="dot" style={{ background: c.accent }} /> Geschätztes 1RM (bester Satz je Training){'  '}
+          <span className="dot" style={{ background: c.second }} /> Schwerstes Gewicht
         </p>
         {history.length < 2 ? (
           <p className="muted">Für eine Kurve braucht es mindestens zwei Trainings mit dieser Übung.</p>
         ) : (
           <ResponsiveContainer width="100%" height={260}>
             <LineChart data={history} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-              <CartesianGrid stroke={GRID} vertical={false} />
-              <XAxis dataKey="date" tickFormatter={dateShort} stroke={AXIS} fontSize={12} />
-              <YAxis stroke={AXIS} fontSize={12} domain={['auto', 'auto']} unit=" kg" width={70} />
+              <CartesianGrid stroke={c.grid} vertical={false} />
+              <XAxis dataKey="date" tickFormatter={dateShort} stroke={c.axis} fontSize={12} />
+              <YAxis stroke={c.axis} fontSize={12} domain={['auto', 'auto']} unit=" kg" width={70} />
               <Tooltip
-                contentStyle={TOOLTIP}
+                contentStyle={c.tooltip}
                 labelFormatter={(v) => dateShort(Number(v))}
                 formatter={(v, name) => [kg(Number(v)), name === 'e1rm' ? 'Geschätztes 1RM' : 'Schwerstes Gewicht']}
               />
-              <Line type="monotone" dataKey="e1rm" stroke={ACCENT} strokeWidth={2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="topWeight" stroke={SECOND} strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="e1rm" stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="topWeight" stroke={c.second} strokeWidth={2} dot={{ r: 3 }} />
             </LineChart>
           </ResponsiveContainer>
         )}
       </div>
 
+      {heat && heat.rows.length > 0 && (
+        <div className="panel">
+          <h3>Sätze pro Muskelgruppe</h3>
+          <p className="muted small">Arbeitssätze je Woche, {rangeLabel}. Je kräftiger, desto mehr Sätze.</p>
+          <div className="heatmap" style={{ gridTemplateColumns: `7rem repeat(${heat.weekStarts.length}, minmax(0, 1fr)) 3rem` }} role="table" aria-label="Sätze pro Muskelgruppe und Woche">
+            {heat.rows.map((row) => (
+              <div key={row.group} className="heat-row" role="row">
+                <span className="heat-label" role="rowheader">
+                  {row.group}
+                </span>
+                {row.counts.map((n, i) => (
+                  <span
+                    key={i}
+                    role="cell"
+                    className="heat-cell"
+                    title={`${row.group}, Woche ab ${dateShort(heat.weekStarts[i])}: ${n} Sätze`}
+                    aria-label={`Woche ab ${dateShort(heat.weekStarts[i])}: ${n} Sätze`}
+                    style={{ opacity: n === 0 ? 1 : 0.25 + 0.75 * (n / heatMax), background: n === 0 ? undefined : 'var(--accent)' }}
+                  />
+                ))}
+                <span className="heat-total muted small" role="cell">
+                  {row.total}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="panel">
-        <h3>Rekorde je Übung</h3>
+        <div className="card-head">
+          <h3>Rekorde je Übung</h3>
+          <select aria-label="Nach Muskelgruppe filtern" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+            <option value="">Alle Muskelgruppen</option>
+            {groups.map((g) => (
+              <option key={g}>{g}</option>
+            ))}
+          </select>
+        </div>
         <p className="muted small">Trend: bestes 1RM der letzten 4 Wochen gegenüber den 4 Wochen davor</p>
         <table className="table">
           <thead>

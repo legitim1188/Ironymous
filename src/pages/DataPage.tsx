@@ -1,5 +1,6 @@
 import { db } from '../db/db'
 import SyncPanel from '../components/SyncPanel'
+import { confirmDialog } from '../ui/overlay'
 
 export default function DataPage() {
   async function exportJson() {
@@ -22,7 +23,13 @@ export default function DataPage() {
   }
 
   async function wipe() {
-    if (!window.confirm('Wirklich alle Trainingsdaten auf diesem Gerät löschen? Der Sync wird dabei getrennt, die verschlüsselte Kopie auf dem Server bleibt.')) return
+    const ok = await confirmDialog({
+      title: 'Alle Daten löschen?',
+      message: 'Alle Trainingsdaten auf diesem Gerät werden gelöscht und der Sync getrennt. Die verschlüsselte Kopie auf dem Server bleibt.',
+      confirmLabel: 'Alles löschen',
+      danger: true,
+    })
+    if (!ok) return
     await db.delete()
     localStorage.removeItem('ironymous.sync')
     window.location.reload()
