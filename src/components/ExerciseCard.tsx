@@ -10,6 +10,8 @@ import type { Exercise, ExerciseTarget, SetEntry } from '../db/types'
 import { backoffWeight } from '../lib/plan'
 import Stepper from './Stepper'
 import Icon from './Icon'
+import CoachButton from '../coach/CoachButton'
+import { exerciseTopic } from '../coach/topics'
 
 interface Props {
   sessionId: string
@@ -18,6 +20,8 @@ interface Props {
   target?: ExerciseTarget
   /** Training in einer Deload-Woche */
   deload?: boolean
+  /** Plan des laufenden Trainings, für Coach-Vorschläge */
+  planId?: string
   onSetSaved: (restSeconds: number) => void
 }
 
@@ -29,7 +33,7 @@ function removeSet(s: SetEntry) {
 }
 
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
-export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, onSetSaved }: Props) {
+export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onSetSaved }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
   const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
@@ -66,6 +70,11 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
             {target.repMin}–{target.repMax} Wdh.{target.rirTarget !== undefined ? ` · RIR ${target.rirTarget}` : ''}
           </span>
         )}
+        <CoachButton
+          small
+          label=""
+          topic={() => exerciseTopic(sessionId, exerciseId, exercise?.name ?? 'Übung', planId)}
+        />
       </header>
       {lastWorking && lastWorking.length > 0 && (
         <p className="muted small">

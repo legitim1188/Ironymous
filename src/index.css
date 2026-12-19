@@ -567,3 +567,29 @@ button.danger-solid, button.danger-solid:hover:not(:disabled) { background: var(
 }
 .num-field > span { white-space: nowrap; font-size: 0.75rem; }
 article.card > .card-head { flex-wrap: wrap; row-gap: 0.4rem; }
+/* ---------- Coach überall: Button und Fenster ---------- */
+.coach-button {
+  flex: none; display: inline-flex; align-items: center; gap: 0.35rem;
+  background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(61, 220, 132, 0.35);
+  padding: 0 0.8rem; font-weight: 650;
+}
+.coach-button:hover:not(:disabled) { background: rgba(61, 220, 132, 0.2); }
+.coach-button.small { width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; border-radius: 999px; }
+article > .card-head > h3 { flex: 1; min-width: 0; }
+.session-actions { display: flex; gap: 0.5rem; flex: none; }
+.coach-backdrop { position: fixed; inset: 0; z-index: 25; background: rgba(0, 0, 0, 0.5); }
+.coach-sheet { z-index: 26; inset: auto 0 0 0; max-height: 88vh; padding-top: 1rem; border-radius: var(--radius-l) var(--radius-l) 0 0; border-top: 1px solid var(--line); background: var(--panel); }
+.coach-sheet-head { align-items: center; color: var(--accent); }
+.coach-sheet-title { flex: 1; display: flex; flex-direction: column; color: var(--text); min-width: 0; }
+.coach-sheet-title h3 { margin: 0; }
+.coach-sheet-body { overflow-y: auto; flex: 1; padding-bottom: env(safe-area-inset-bottom); }
+.coach-sheet .coach-chat { margin: 0.5rem 0; }
+.coach-sheet .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.coach-sheet .chips button { font-size: 0.85rem; min-height: 36px; padding: 0.35rem 0.7rem; text-align: left; }
+.coach-sheet .coach-form { position: sticky; bottom: 0; background: var(--panel); }
+.coach-sheet .bubble { max-width: 100%; }
+.bubble-topic { display: block; font-size: 0.75rem; font-weight: 650; color: var(--accent); margin-bottom: 0.15rem; }
+@media (min-width: 900px) {
+  .coach-sheet { inset: 0 0 0 auto; width: 30rem; max-height: none; transform: none; border-radius: 0; border: 0; border-left: 1px solid var(--line); }
+}
+.plan-title h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

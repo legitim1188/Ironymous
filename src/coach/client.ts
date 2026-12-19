@@ -33,6 +33,17 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   proposals?: Proposal[]
+  /** Woher die Frage kam, z. B. „Training · Bankdrücken“ (nur Anzeige) */
+  topic?: string
+  /** Anonymer Kontext zur Frage (laufendes Training, geöffneter Plan); geht mit an den Coach */
+  context?: string
+  /** Plan, auf den Vorschläge zu dieser Frage beschränkt sind (sonst alle aktiven Pläne) */
+  planId?: string
+}
+
+/** Text, der für eine Nachricht an den Coach geht: Kontext vor der eigentlichen Frage. */
+export function wireContent(m: ChatMessage): string {
+  return m.role === 'user' && m.context ? `[Kontext: ${m.context}]\n\n${m.content}` : m.content
 }
 
 export interface CoachReply {
@@ -80,7 +91,7 @@ export async function askCoach(history: ChatMessage[], fetchImpl: typeof fetch =
       id,
       token,
       summary,
-      messages: history.map((m) => ({ role: m.role, content: m.content })),
+      messages: history.map((m) => ({ role: m.role, content: wireContent(m) })),
     }),
   })
   const json = (await res.json().catch(() => ({}))) as Partial<CoachReply> & { error?: string }
@@ -88,23 +99,33 @@ export async function askCoach(history: ChatMessage[], fetchImpl: typeof fetch =
   return { reply: json.reply ?? '', proposals: json.proposals ?? [], budget: json.budget }
 }
 
-/** Planübungen in aktiven Plänen, deren Übungsname zum Vorschlag passt. */
-export async function findPlanMatches(exerciseName: string, db: IronymousDB = defaultDb): Promise<PlanExercise[]> {
+/** Planübungen, deren Übungsname zum Vorschlag passt: im Plan planId (auch inaktiv), sonst in allen aktiven Plänen. */
+export async function findPlanMatches(
+  exerciseName: string,
+  db: IronymousDB = defaultDb,
+  planId?: string,
+): Promise<PlanExercise[]> {
   const name = exerciseName.trim().toLocaleLowerCase('de')
   const exercises = (await db.exercises.toArray()).filter((e) => !e.deleted && e.name.toLocaleLowerCase('de') === name)
   if (exercises.length === 0) return []
-  const activePlans = new Set((await db.plans.toArray()).filter((p) => !p.deleted && p.active).map((p) => p.id))
+  const activePlans = new Set(
+    (await db.plans.toArray()).filter((p) => !p.deleted && (planId ? p.id === planId : p.active)).map((p) => p.id),
+  )
   const days = new Set((await db.planDays.toArray()).filter((d) => !d.deleted && activePlans.has(d.planId)).map((d) => d.id))
   const ids = new Set(exercises.map((e) => e.id))
   return (await db.planExercises.toArray()).filter((pe) => !pe.deleted && ids.has(pe.exerciseId) && days.has(pe.planDayId))
 }
 
 /**
- * Stellen in aktiven Plänen, auf die der Vorschlag passt. Nennt der Coach einen
+ * Stellen in aktiven Plänen (oder nur im Plan planId), auf die der Vorschlag passt. Nennt der Coach einen
  * Trainingstag, der passt, bleiben nur die Stellen an diesem Tag übrig.
  */
-export async function proposalTargets(p: Pick<Proposal, 'exercise' | 'day'>, db: IronymousDB = defaultDb): Promise<ProposalTarget[]> {
-  const matches = await findPlanMatches(p.exercise, db)
+export async function proposalTargets(
+  p: Pick<Proposal, 'exercise' | 'day'>,
+  db: IronymousDB = defaultDb,
+  planId?: string,
+): Promise<ProposalTarget[]> {
+  const matches = await findPlanMatches(p.exercise, db, planId)
   const days = new Map((await db.planDays.toArray()).map((d) => [d.id, d]))
   const plans = new Map((await db.plans.toArray()).map((x) => [x.id, x.name]))
   const all = matches.map((pe) => {
@@ -124,8 +145,9 @@ export async function applyProposal(
   p: Proposal,
   planExerciseId?: string,
   db: IronymousDB = defaultDb,
+  planId?: string,
 ): Promise<{ applied: ProposalTarget | null; choices: ProposalTarget[] }> {
-  const choices = await proposalTargets(p, db)
+  const choices = await proposalTargets(p, db, planId)
   const target = planExerciseId ? choices.find((c) => c.planExerciseId === planExerciseId) : choices.length === 1 ? choices[0] : undefined
   if (!target) return { applied: null, choices }
   const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
