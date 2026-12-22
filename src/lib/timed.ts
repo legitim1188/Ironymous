@@ -5,14 +5,18 @@ import type { Exercise, ExerciseTarget, SetEntry } from '../db/types'
  * Ob eine Übung auf Zeit läuft, steht an der Übung selbst (`Exercise.timed`).
  */
 
-/** Katalogübungen, die ohne eigene Einstellung auf Zeit laufen. */
-const TIMED_BY_DEFAULT = new Set(['seed-plank'])
+/** Halteübungen, die ohne eigene Einstellung auf Zeit laufen. Am Namen erkannt, damit auch selbst oder vom Coach angelegte dabei sind. */
+const HOLD_NAMES = /plank|unterarmstütz|seitstütz|wandsitz|wall[ -]?sit|dead[ -]?hang|hollow[ -](body[ -])?hold/i
+/** Dynamische Varianten mit Wiederholungen, z. B. „Plank Jacks“ */
+const DYNAMIC_NAMES = /jack|row|rudern|tap|push|up\b|\bto\b/i
+
+export const isHoldName = (name: string) => HOLD_NAMES.test(name) && !DYNAMIC_NAMES.test(name)
 
 export const DEFAULT_SECONDS = { min: 30, max: 60 }
 
-export function isTimed(ex?: Pick<Exercise, 'id' | 'timed'>): boolean {
+export function isTimed(ex?: Pick<Exercise, 'timed'> & { name?: string }): boolean {
   if (!ex) return false
-  return ex.timed === undefined ? TIMED_BY_DEFAULT.has(ex.id) : ex.timed === 1
+  return ex.timed === undefined ? isHoldName(ex.name ?? '') : ex.timed === 1
 }
 
 /** Zielzeit in Sekunden, mit Standardwerten für Pläne, in denen noch keine steht. */

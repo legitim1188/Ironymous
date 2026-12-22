@@ -89,10 +89,10 @@ function suggestTimed(
 export function suggestNext(
   history: SetEntry[][],
   target?: Target,
-  exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'> & Partial<Pick<Exercise, 'id' | 'timed'>>,
+  exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'> & Partial<Pick<Exercise, 'name' | 'timed'>>,
   opts: { deload?: boolean } = {},
 ): Suggestion {
-  if (exercise && isTimed({ id: exercise.id ?? '', timed: exercise.timed })) return suggestTimed(history, target, exercise, opts)
+  if (exercise && isTimed(exercise)) return suggestTimed(history, target, exercise, opts)
   if (is37(target)) return suggest37(history, target!, exercise, opts)
   const repMin = target?.repMin ?? 8
   const repMax = target?.repMax ?? 12

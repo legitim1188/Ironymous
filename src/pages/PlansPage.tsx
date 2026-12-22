@@ -379,13 +379,20 @@ function PlanExerciseRow({ pe, exercise, controls }: { pe: PlanExercise; exercis
   return (
     <div className="plan-row">
       {controls}
-      <span className="plan-row-name">{name}</span>
+      <span className="plan-row-name">
+        {name}
+        {timed && (
+          <span className="muted small">
+            auf Zeit · {range.min === range.max ? range.min : `${range.min}–${range.max}`} s halten
+          </span>
+        )}
+      </span>
       <span className="plan-row-fields">
         {num('sets', method37 ? 'Serien' : 'Sätze')}
         {timed ? (
           <>
             {num('secMin', 'Sek. von', undefined, range.min)}
-            {num('secMax', 'bis', undefined, pe.secMax ?? range.max)}
+            {num('secMax', 'bis Sek.', undefined, pe.secMax ?? range.max)}
           </>
         ) : method37 ? null : (
           <>
