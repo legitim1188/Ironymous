@@ -1,3 +1,4 @@
+import { is37, MINI_REST_SECONDS, REPS_37 } from './method37'
 import type { ExerciseTarget, Plan, PlanDay, PlanExercise, PlanGoal, Session } from '../db/types'
 import { secondsRange } from './timed'
 
@@ -90,8 +91,9 @@ export function describeTarget(
     return `${t.sets} × ${min === max ? min : `${min}–${max}`} s${kg}`
   }
   const reps = t.repMin === t.repMax ? `${t.repMin}` : `${t.repMin}–${t.repMax}`
-  let text =
-    t.scheme === 'topset'
+  let text = is37(t)
+    ? `3/7-Methode, ${t.sets} ${t.sets === 1 ? 'Serie' : 'Serien'} mit ${REPS_37.join('-')} Wdh. (${MINI_REST_SECONDS} s Pause dazwischen)`
+    : t.scheme === 'topset'
       ? `1 Top-Set${t.sets > 1 ? ` + ${t.sets - 1} Back-off (−${t.backoffPercent ?? 10} %)` : ''}, ${reps} Wdh.`
       : `${t.sets} × ${reps} Wdh.`
   if (t.targetWeightKg) text += `, Ziel ${t.targetWeightKg.toLocaleString('de-DE')} kg`

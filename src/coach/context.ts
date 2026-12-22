@@ -2,6 +2,7 @@ import { db as defaultDb, type IronymousDB } from '../db/db'
 import type { ExerciseTarget, Plan, SetEntry } from '../db/types'
 import { blockWeek, describeTarget } from '../lib/plan'
 import { compactSet, isTimed } from '../lib/timed'
+import { format37 } from '../lib/method37'
 
 /**
  * Anonymer Kontext für Fragen, die aus dem Training oder aus einem Plan heraus gestellt werden.
@@ -18,12 +19,14 @@ const planInfo = (plan: Plan) => {
   return `Ziel: ${plan.goal}${block ? `, Woche ${block.week} von ${block.of} im Block${block.deload ? ' (Deload-Woche)' : ''}` : ''}`
 }
 
-const setsText = (sets: SetEntry[]) =>
-  sets
-    .filter((s) => !s.warmup)
-    .sort((a, b) => a.setNumber - b.setNumber)
-    .map(compactSet)
-    .join(', ')
+const setsText = (sets: SetEntry[]) => {
+  const work = sets.filter((s) => !s.warmup).sort((a, b) => a.setNumber - b.setNumber)
+  const mini = work.filter((s) => s.scheme === '3-7')
+  return [
+    ...work.filter((s) => s.scheme !== '3-7').map(compactSet),
+    ...(mini.length > 0 ? [`3/7: ${format37(mini)}`] : []),
+  ].join(', ')
+}
 
 /** Laufendes Training: Tag, geplante Soll-Werte und die heute schon eingetragenen Sätze. */
 export async function sessionContext(

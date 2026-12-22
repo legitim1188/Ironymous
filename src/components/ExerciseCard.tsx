@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet } from '../db/repo'
+import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet, setSession37 } from '../db/repo'
 import { increment, suggestNext } from '../lib/coach'
 import { platesPerSide, useSettings } from '../lib/settings'
 import { tick } from '../lib/feedback'
@@ -9,6 +9,7 @@ import { showToast } from '../ui/overlay'
 import type { Exercise, ExerciseTarget, SetEntry } from '../db/types'
 import { backoffWeight } from '../lib/plan'
 import { formatSet, isTimed, secondsRange } from '../lib/timed'
+import { format37, is37, repsAt, REPS_37, restAfter } from '../lib/method37'
 import Stepper from './Stepper'
 import HoldTimer from './HoldTimer'
 import Icon from './Icon'
@@ -45,6 +46,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const working = sets.filter((s) => !s.warmup)
   const timed = isTimed(exercise)
   const range = secondsRange(target)
+  const method37 = !timed && is37(target)
   const topset = !timed && target?.scheme === 'topset' && target.sets > 1
   const step = increment(exercise?.equipment, exercise?.muscleGroup) || 1.25
   // Nach dem Top-Set: Back-off-Gewicht vorschlagen
@@ -52,19 +54,21 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const backoffKg = topKg !== undefined ? backoffWeight(topKg, target?.backoffPercent ?? 10, step) : undefined
   const lastWorking = last?.filter((s) => !s.warmup)
   // Vorbelegen: eigener letzter Satz in diesem Training, sonst Vorschlag des Coachs, sonst Werte vom letzten Mal
-  const ref = sets.at(-1)
+  const ref = method37 ? working.at(-1) : sets.at(-1)
   const initialWeight =
     (working.length === 1 && backoffKg !== undefined ? backoffKg : undefined) ??
     ref?.weightKg ??
-    (suggestion && suggestion.kind !== 'start' ? suggestion.weightKg : undefined) ??
+    (suggestion && (suggestion.kind !== 'start' || (method37 && suggestion.weightKg > 0)) ? suggestion.weightKg : undefined) ??
     lastWorking?.at(0)?.weightKg ??
     target?.targetWeightKg ??
     0
-  const initialReps = (ref?.reps || undefined) ?? suggestion?.reps ?? lastWorking?.at(0)?.reps ?? target?.repMin ?? 8
+  const initialReps = method37 ? repsAt(working.length) : (ref?.reps || undefined) ?? suggestion?.reps ?? lastWorking?.at(0)?.reps ?? target?.repMin ?? 8
 
   const initialSeconds = ref?.seconds ?? suggestion?.seconds ?? range.min
 
-  const done = target && working.length >= target.sets
+  const planned = target ? target.sets * (method37 ? REPS_37.length : 1) : 0
+  const done = target && working.length >= planned
+  const round = Math.floor(working.length / REPS_37.length)
   const labels = sets.map((s, i) => (s.warmup ? 'A' : String(sets.slice(0, i + 1).filter((x) => !x.warmup).length)))
 
   return (
@@ -74,9 +78,15 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
         {target && (
           <span className="pill">
             {done && <Icon name="check" size={14} />}
-            {working.length}/{target.sets} · {topset ? 'Top + Back-off · ' : ''}
-            {timed ? `${range.min}–${range.max} s` : `${target.repMin}–${target.repMax} Wdh.`}
-            {!timed && target.rirTarget !== undefined ? ` · RIR ${target.rirTarget}` : ''}
+            {method37 ? (
+              `3/7 · ${Math.min(round, target.sets)}/${target.sets} ${target.sets === 1 ? 'Serie' : 'Serien'}`
+            ) : (
+              <>
+                {working.length}/{target.sets} · {topset ? 'Top + Back-off · ' : ''}
+                {timed ? `${range.min}–${range.max} s` : `${target.repMin}–${target.repMax} Wdh.`}
+                {!timed && target.rirTarget !== undefined ? ` · RIR ${target.rirTarget}` : ''}
+              </>
+            )}
           </span>
         )}
         <CoachButton
@@ -87,7 +97,10 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
       </header>
       {lastWorking && lastWorking.length > 0 && (
         <p className="muted small">
-          Letztes Mal: {lastWorking.map(formatSet).join(' · ')}
+          Letztes Mal:{' '}
+          {lastWorking.every((s) => s.scheme === '3-7')
+            ? format37(lastWorking)
+            : lastWorking.map(formatSet).join(' · ')}
         </p>
       )}
       {suggestion && (
@@ -95,9 +108,16 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           <strong>Coach:</strong> {suggestion.text}
         </p>
       )}
-      {sets.length > 0 && (
+      {exercise && !timed && working.length === 0 && (
+        <button className="link small toggle-37" onClick={() => void setSession37(sessionId, exerciseId, !method37)}>
+          {method37 ? 'Heute ohne 3/7-Methode' : 'Heute mit 3/7-Methode'}
+        </button>
+      )}
+      {method37 && <Rounds37 working={working} rounds={target!.sets} />}
+      {sets.some((s) => !method37 || s.warmup) && (
         <ol className="sets" aria-label="Erledigte Sätze">
           {sets.map((s, i) => {
+            if (method37 && !s.warmup) return null
             const label = labels[i]
             return (
               <li key={s.id} className={s.warmup ? 'warmup' : undefined}>
@@ -118,7 +138,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
       )}
       {exercise && last !== undefined && history !== undefined && (
         <EntryForm
-          key={sets.length === 0 ? 'first' : topset && working.length === 1 ? 'backoff' : 'next'}
+          key={method37 ? `37-${sets.length}` : sets.length === 0 ? 'first' : topset && working.length === 1 ? 'backoff' : 'next'}
           exercise={exercise}
           initialWeight={initialWeight}
           initialReps={initialReps}
@@ -126,19 +146,54 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           initialSeconds={initialSeconds}
           onHoldStart={onHoldStart}
           setNumber={working.length + 1}
-          plannedLeft={target ? Math.max(0, target.sets - working.length) : 0}
+          index37={method37 ? working.length : undefined}
+          plannedLeft={target && !method37 ? Math.max(0, target.sets - working.length) : 0}
           topset={topset ? (working.length === 0 ? 'pending' : 'done') : undefined}
           backoffPercent={target?.backoffPercent ?? 10}
           rirTarget={target?.rirTarget}
           onSave={async (weightKg, amount, rir, warmup) => {
             const value = timed ? { reps: 0, seconds: amount } : { reps: amount }
-            await addSet({ sessionId, exerciseId, weightKg, ...value, rir, warmup })
+            await addSet({ sessionId, exerciseId, weightKg, ...value, rir, warmup, scheme: method37 ? '3-7' : undefined })
             tick()
-            if (!warmup) onSetSaved(target?.restSeconds ?? 90)
+            if (!warmup) onSetSaved(method37 ? restAfter(working.length, target!.restSeconds) : (target?.restSeconds ?? 90))
           }}
         />
       )}
     </article>
+  )
+}
+
+/** Serien der 3/7-Methode: je Serie fünf Felder mit 3 bis 7 Wdh., erledigte sind gefüllt. */
+function Rounds37({ working, rounds }: { working: SetEntry[]; rounds: number }) {
+  const size = REPS_37.length
+  const shown = Math.max(rounds, Math.ceil(working.length / size))
+  const last = working.at(-1)
+  return (
+    <div className="rounds-37">
+      {Array.from({ length: shown }, (_, r) => (
+        <div key={r} className="round-37" role="group" aria-label={`Serie ${r + 1}`}>
+          <span className="muted small">Serie {r + 1}</span>
+          {REPS_37.map((goal, i) => {
+            const index = r * size + i
+            const s = working[index]
+            const state = s ? (s.reps < goal ? 'short' : 'ok') : index === working.length ? 'next' : 'open'
+            const text = s
+              ? `${s.reps} von ${goal} Wdh. mit ${fmt(s.weightKg)} kg`
+              : `${goal} Wdh. ${state === 'next' ? 'als Nächstes' : 'offen'}`
+            return (
+              <span key={i} className={`mini-37 ${state}`} role="img" aria-label={text}>
+                {s?.reps ?? goal}
+              </span>
+            )
+          })}
+        </div>
+      ))}
+      {last && (
+        <button className="link small" onClick={() => removeSet(last)}>
+          Letzten Teilsatz löschen
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -151,6 +206,8 @@ function EntryForm(props: {
   initialSeconds: number
   onHoldStart?: () => void
   setNumber: number
+  /** 3/7-Methode: Index des nächsten Teilsatzes in diesem Training */
+  index37?: number
   plannedLeft: number
   /** Top-Set-Schema: pending = Top-Set steht noch aus, done = nur noch Back-off-Sätze */
   topset?: 'pending' | 'done'
@@ -170,6 +227,8 @@ function EntryForm(props: {
 
   const step =
     settings.weightStep === 'auto' ? increment(props.exercise?.equipment, props.exercise?.muscleGroup) || 1.25 : settings.weightStep
+  // Innerhalb einer 3/7-Serie sind nur 15 s Zeit: RIR nur nach dem letzten Teilsatz, Aufwärmen nur davor
+  const mini = props.index37 === undefined ? undefined : props.index37 % REPS_37.length
   const isBarbell = props.exercise?.equipment === 'Langhantel'
   const plates = isBarbell ? platesPerSide(weight, settings.barKg, settings.plates) : undefined
 
@@ -247,7 +306,7 @@ function EntryForm(props: {
           )}
         </p>
       )}
-      {!props.timed && (
+      {!props.timed && (mini === undefined || mini === REPS_37.length - 1) && (
         <div className="rir" role="group" aria-label="Wiederholungen in Reserve">
           <span className="muted small" aria-hidden="true">
             RIR{props.rirTarget !== undefined ? ` (Ziel ${props.rirTarget})` : ''}
@@ -267,12 +326,14 @@ function EntryForm(props: {
           ))}
         </div>
       )}
-      <label className="switch compact">
-        <input type="checkbox" checked={warmup} onChange={(e) => setWarmup(e.target.checked)} />
-        <span>Aufwärmsatz (zählt nicht zum Ziel)</span>
-      </label>
+      {!mini && (
+        <label className="switch compact">
+          <input type="checkbox" checked={warmup} onChange={(e) => setWarmup(e.target.checked)} />
+          <span>Aufwärmsatz (zählt nicht zum Ziel)</span>
+        </label>
+      )}
       <button className="big-button" onClick={save} disabled={saving || holding}>
-        {warmup ? 'Aufwärmsatz speichern' : `Satz ${props.setNumber} speichern`}
+        {warmup ? 'Aufwärmsatz speichern' : mini !== undefined ? `${reps} Wdh. speichern` : `Satz ${props.setNumber} speichern`}
       </button>
     </>
   )

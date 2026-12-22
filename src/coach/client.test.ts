@@ -142,3 +142,16 @@ describe('Wochenprogramm vom Coach übernehmen', () => {
     expect(await db.planDays.count()).toBe(0)
   })
 })
+
+describe('Vorschläge mit 3/7-Methode', () => {
+  it('stellt eine Übung auf 3/7 um und wieder zurück', async () => {
+    const db = await setup()
+    const plan = await createPlan('P', db)
+    const day = await addPlanDay(plan.id, 'A', db)
+    const pe = await addPlanExercise({ planDayId: day.id, exerciseId: 'seed-bankdruecken' }, db)
+    await applyProposal({ ...proposal, sets: 2, repMin: 3, repMax: 7, targetWeightKg: 50, scheme: '3-7' }, undefined, db)
+    expect(await db.planExercises.get(pe.id)).toMatchObject({ scheme: '3-7', sets: 2, repMin: 3, repMax: 7, targetWeightKg: 50, restSeconds: 150 })
+    await applyProposal({ ...proposal, scheme: 'normal' }, undefined, db)
+    expect(await db.planExercises.get(pe.id)).toMatchObject({ scheme: 'gerade', sets: 4, repMin: 6, repMax: 8, targetWeightKg: 62.5, restSeconds: 90 })
+  })
+})

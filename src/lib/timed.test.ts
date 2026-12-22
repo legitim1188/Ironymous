@@ -117,4 +117,18 @@ describe('Übungen auf Zeit', () => {
     expect(after).toMatchObject({ repMin: 8, repMax: 12 })
     expect(after?.secMin).toBeUndefined()
   })
+
+  it('kennt keine 3/7-Methode bei Zeitübungen', async () => {
+    const db = await setup()
+    const plan = await createPlan('Core', db)
+    const day = await addPlanDay(plan.id, 'A', db)
+    const pe = await addPlanExercise({ planDayId: day.id, exerciseId: 'seed-plank' }, db)
+    const p = { exercise: 'Plank', sets: 3, repMin: 0, repMax: 0, secMin: 40, secMax: 70, targetWeightKg: 0, reason: 'x', scheme: '3-7' as const }
+    await applyProposal(p, undefined, db)
+    const after = await db.planExercises.get(pe.id)
+    expect(after).toMatchObject({ sets: 3, secMin: 40, secMax: 70 })
+    expect(after?.scheme).not.toBe('3-7')
+    expect(suggestNext([[hold('a', 45)]], { ...target, sets: 1, scheme: '3-7' }, plank)).toMatchObject({ seconds: 50 })
+    expect(describeTarget({ ...target, scheme: '3-7' }, true)).toBe('2 × 30–60 s')
+  })
 })

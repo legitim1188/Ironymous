@@ -36,6 +36,7 @@ npm run build    # Produktions-Build inkl. Service Worker
 ## Coach (Phase 3)
 
 - **Regel-Coach** (auf dem Gerät): doppelte Progression. Sind alle Sätze am oberen Ende der Spanne, schlägt er mehr Gewicht vor, nach drei Trainings ohne Fortschritt einen Deload um etwa 10 %. Sichtbar im Training und im Dashboard.
+- **3/7-Methode**: im Plan unter „Sätze als“ oder im Training per „Heute mit 3/7-Methode“. Eine Serie sind 3-4-5-6-7 Wdh. mit gleichem Gewicht und 15 s Pause, Standard sind 2 Serien mit 150 s Pause. Mehr Gewicht gibt es, wenn alle Serien zweimal nacheinander voll geschafft sind (Protokoll nach Stragier et al. 2019).
 - **KI-Coach** (Seite „Coach“): schickt eine anonyme Text-Zusammenfassung (Übungen, Gewichte, Wiederholungen, Plan, keine IDs) an `public/api/coach.php`. Der Proxy ruft die Claude API (Claude Opus 5.5) mit dem offiziellen PHP-SDK auf. Planvorschläge lassen sich per „Übernehmen“ in den Plan schreiben.
 - Zugang nur mit gültiger Sync-Kennung. Monatsbudget (Standard 5 $) und 60 Fragen pro Tag als Obergrenze.
 - **Über ein eigenes Gateway** (z. B. Bifrost mit AWS Bedrock): Repo-Variablen `COACH_GATEWAY_URL` (Anthropic-kompatibler Endpunkt, bei Bifrost `https://…/anthropic`) und `COACH_MODEL` (Modellname im Gateway, z. B. `bedrock/…`, alternativ als Secret `COACH_MODEL_IRONYMOUS`), Repo-Secret `COACH_GATEWAY_KEY` (virtueller Schlüssel, wird als `Authorization: Bearer` gesendet). Ist `COACH_GATEWAY_URL` gesetzt, hat das Gateway Vorrang.
