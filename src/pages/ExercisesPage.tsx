@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, newId } from '../db/db'
 import type { Equipment, Exercise, MuscleGroup } from '../db/types'
-import { isTimed } from '../lib/timed'
+import { isHoldName, isTimed } from '../lib/timed'
 import Icon from '../components/Icon'
 import { showToast } from '../ui/overlay'
 
@@ -14,7 +14,9 @@ export default function ExercisesPage() {
   const [name, setName] = useState('')
   const [group, setGroup] = useState<MuscleGroup>('Brust')
   const [equipment, setEquipment] = useState<Equipment>('Langhantel')
-  const [timed, setTimed] = useState(false)
+  // Bei Halteübungen wie „Side Plank“ vorausgewählt, bis der Schalter selbst bedient wird
+  const [timedChoice, setTimed] = useState<boolean | null>(null)
+  const timed = timedChoice ?? isHoldName(name)
 
   async function add(ev: FormEvent) {
     ev.preventDefault()
@@ -31,7 +33,7 @@ export default function ExercisesPage() {
       updatedAt: Date.now(),
     })
     setName('')
-    setTimed(false)
+    setTimed(null)
   }
 
   async function toggleTimed(e: Exercise) {
