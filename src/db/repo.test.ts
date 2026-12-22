@@ -280,3 +280,40 @@ describe('Übung im Training tauschen', () => {
     expect((await load(s.id)).targets).toEqual([])
   })
 })
+
+describe('Plantag trotz offenem Training starten', () => {
+  async function planDay(name = 'Push') {
+    const plan = await createPlan('Plan', db)
+    const day = await addPlanDay(plan.id, name, db)
+    await addPlanExercise({ planDayId: day.id, exerciseId: bench }, db)
+    return day
+  }
+
+  it('verwirft ein leeres Training und startet den Plantag', async () => {
+    const day = await planDay()
+    const empty = await startSession(undefined, db)
+    const s = await startSession(day.id, db)
+    expect(s.id).not.toBe(empty.id)
+    expect(s.planDayId).toBe(day.id)
+    expect(s.exerciseIds).toEqual([bench])
+    expect((await db.sessions.get(empty.id))!.deleted).toBe(1)
+    expect((await getActiveSession(db))?.id).toBe(s.id)
+  })
+
+  it('behält ein Training mit Sätzen, auch wenn es nur Aufwärmsätze sind', async () => {
+    const day = await planDay()
+    const open = await startSession(undefined, db)
+    await addSet({ sessionId: open.id, exerciseId: squat, weightKg: 20, reps: 10, warmup: true }, db)
+    expect((await startSession(day.id, db)).id).toBe(open.id)
+    expect((await db.sessions.get(open.id))!.deleted).toBe(0)
+    expect(await getSessionSets(open.id, db)).toHaveLength(1)
+  })
+
+  it('startet denselben Plantag nicht doppelt, auch nicht bei Doppeltipp', async () => {
+    const day = await planDay()
+    await startSession(undefined, db)
+    const [a, b] = await Promise.all([startSession(day.id, db), startSession(day.id, db)])
+    expect(b.id).toBe(a.id)
+    expect(await db.sessions.filter((s) => !s.deleted).count()).toBe(1)
+  })
+})

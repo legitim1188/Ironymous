@@ -39,8 +39,14 @@ describe('Übungen auf Zeit', () => {
   it('erkennt Plank ab Werk, die eigene Einstellung geht vor', () => {
     expect(isTimed(plank)).toBe(true)
     expect(isTimed({ ...plank, timed: 0 })).toBe(false)
-    expect(isTimed({ id: 'x' })).toBe(false)
-    expect(isTimed({ id: 'x', timed: 1 })).toBe(true)
+    expect(isTimed({ name: 'Bankdrücken' })).toBe(false)
+    expect(isTimed({ name: 'Bankdrücken', timed: 1 })).toBe(true)
+  })
+
+  it('erkennt selbst angelegte Halteübungen am Namen', () => {
+    for (const name of ['Plank', 'Planks', 'Side Plank', 'Plank seitlich', 'Unterarmstütz', 'Wandsitzen', 'Dead Hang']) expect(isTimed({ name }), name).toBe(true)
+    for (const name of ['Plank Jacks', 'Plank Row', 'Plank to Push-up', 'Liegestütze', 'Beinheben hängend']) expect(isTimed({ name }), name).toBe(false)
+    expect(isTimed({ name: 'Side Plank', timed: 0 })).toBe(false)
   })
 
   it('formatiert Zeiten, Sätze und Sollwerte', () => {

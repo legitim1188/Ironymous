@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, swapExerciseInSession, undoSwap } from '../db/repo'
+import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, startSession, swapExerciseInSession, undoSwap } from '../db/repo'
 import type { Exercise, Session } from '../db/types'
 import ExerciseCard from './ExerciseCard'
 import ExercisePicker from './ExercisePicker'
+import PlanDayList from './PlanDayList'
 import RestTimer from './RestTimer'
 import Icon from './Icon'
 import { requestSync } from '../sync/manager'
@@ -16,7 +17,8 @@ import CoachButton from '../coach/CoachButton'
 import { trainingTopic } from '../coach/topics'
 
 export default function SessionView({ session, onFinished }: { session: Session; onFinished: (id: string) => void }) {
-  const sets = useLiveQuery(() => getSessionSets(session.id), [session.id]) ?? []
+  const loadedSets = useLiveQuery(() => getSessionSets(session.id), [session.id])
+  const sets = loadedSets ?? []
   // Sollwerte aus der Kopie im Training; nur ältere Trainings ohne Kopie lesen den Plan
   const liveTargets = useLiveQuery(
     async () => (session.planDayId && !session.targets ? getPlanExercises(session.planDayId) : []),
@@ -66,6 +68,22 @@ export default function SessionView({ session, onFinished }: { session: Session;
           if (!ok) showToast('Der Tausch lässt sich nicht mehr zurücknehmen, weil sich das Training seitdem geändert hat.')
         }),
     })
+  }
+
+  /** Wechselt aus einem Training ohne Sätze direkt zu einem Plantag. */
+  async function switchToDay(planDayId: string) {
+    const added = session.exerciseIds.filter((id) => !targets?.some((t) => t.exerciseId === id))
+    if (added.length > 0) {
+      const ok = await confirmDialog({
+        title: 'Zum Plan wechseln?',
+        message: `Es ist noch kein Satz eingetragen. ${added.length === 1 ? 'Die hinzugefügte Übung wird' : 'Die hinzugefügten Übungen werden'} aus diesem Training verworfen.`,
+        confirmLabel: 'Wechseln',
+        cancelLabel: 'Abbrechen',
+      })
+      if (!ok) return
+    }
+    await startSession(planDayId)
+    void requestSync()
   }
 
   return (
@@ -121,6 +139,14 @@ export default function SessionView({ session, onFinished }: { session: Session;
         <Icon name="plus" />
         Übung hinzufügen
       </button>
+
+      {loadedSets?.length === 0 && (
+        <PlanDayList
+          title={session.planDayId ? 'Anderen Tag starten' : 'Nach Plan starten'}
+          excludeDayId={session.planDayId}
+          onStart={switchToDay}
+        />
+      )}
 
       {picking && (
         <ExercisePicker
