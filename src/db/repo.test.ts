@@ -15,6 +15,8 @@ import {
   setPlanScheme,
   setSession37,
   startSession,
+  swapExerciseInSession,
+  undoSwap,
   updatePlan,
   updatePlanExercise,
 } from './repo'
@@ -184,6 +186,98 @@ describe('3/7-Methode', () => {
     expect(set.scheme).toBe('3-7')
     await setSession37(s.id, bench, false, db)
     expect(await targetOf(bench)).toMatchObject({ sets: 3, repMin: 8 })
+  })
+})
+
+describe('Übung im Training tauschen', () => {
+  let row: string
+  let dayId: string
+  beforeEach(async () => {
+    row = (await db.exercises.toArray()).find((e) => e.id !== bench && e.id !== squat && e.id !== 'seed-plank')!.id
+    const plan = await createPlan('Test', db)
+    dayId = (await addPlanDay(plan.id, 'A', db)).id
+    const pe = await addPlanExercise({ planDayId: dayId, exerciseId: bench, sets: 4, repMin: 6, repMax: 8, restSeconds: 150 }, db)
+    await updatePlanExercise(pe.id, { targetWeightKg: 80 }, db)
+    await addPlanExercise({ planDayId: dayId, exerciseId: squat }, db)
+  })
+  const load = async (id: string) => (await db.sessions.get(id))!
+  const target = async (id: string, ex: string) => (await load(id)).targets?.find((t) => t.exerciseId === ex)
+
+  it('ersetzt eine Übung ohne Sätze an derselben Stelle und lässt den Plan unverändert', async () => {
+    const s = await startSession(dayId, db)
+    await swapExerciseInSession(s.id, bench, row, db)
+    expect((await load(s.id)).exerciseIds).toEqual([row, squat])
+    const t = await target(s.id, row)
+    expect(t).toMatchObject({ sets: 4, repMin: 6, repMax: 8, restSeconds: 150, replaces: bench })
+    expect(t?.targetWeightKg).toBeUndefined()
+    expect(await target(s.id, bench)).toBeUndefined()
+    const planned = await db.planExercises.where('planDayId').equals(dayId).toArray()
+    expect(planned.map((p) => p.exerciseId).sort()).toEqual([bench, squat].sort())
+  })
+
+  it('behält eingetragene Sätze und gibt der neuen Übung die restlichen', async () => {
+    const s = await startSession(dayId, db)
+    await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 80, reps: 8 }, db)
+    await swapExerciseInSession(s.id, bench, row, db)
+    expect((await load(s.id)).exerciseIds).toEqual([bench, row, squat])
+    expect((await target(s.id, bench))?.sets).toBe(1)
+    expect((await target(s.id, row))?.sets).toBe(3)
+    expect(await getSessionSets(s.id, db)).toHaveLength(1)
+  })
+
+  it('stellt beim Zurücktauschen die Sollwerte des Plans wieder her', async () => {
+    const s = await startSession(dayId, db)
+    await swapExerciseInSession(s.id, bench, row, db)
+    await swapExerciseInSession(s.id, row, bench, db)
+    expect((await load(s.id)).exerciseIds).toEqual([bench, squat])
+    const t = await target(s.id, bench)
+    expect(t).toMatchObject({ sets: 4, targetWeightKg: 80 })
+    expect(t?.replaces).toBeUndefined()
+  })
+
+  it('nimmt den Tausch zurück, aber nicht mehr nach dem ersten Satz', async () => {
+    const s = await startSession(dayId, db)
+    const first = await swapExerciseInSession(s.id, bench, row, db)
+    expect(await undoSwap(first!, db)).toBe(true)
+    expect((await load(s.id)).exerciseIds).toEqual([bench, squat])
+    expect((await target(s.id, bench))?.targetWeightKg).toBe(80)
+    const second = await swapExerciseInSession(s.id, bench, row, db)
+    await addSet({ sessionId: s.id, exerciseId: row, weightKg: 50, reps: 8 }, db)
+    expect(await undoSwap(second!, db)).toBe(false)
+    expect((await load(s.id)).exerciseIds).toEqual([row, squat])
+  })
+
+  it('tauscht nicht gegen eine Übung, die schon im Training ist', async () => {
+    const s = await startSession(dayId, db)
+    expect(await swapExerciseInSession(s.id, bench, squat, db)).toBeUndefined()
+    expect((await load(s.id)).exerciseIds).toEqual([bench, squat])
+  })
+
+  it('passt 3/7-Vorgaben beim Tausch gegen eine Übung auf Zeit an', async () => {
+    const s = await startSession(dayId, db)
+    await setSession37(s.id, bench, true, db)
+    await swapExerciseInSession(s.id, bench, 'seed-plank', db)
+    const t = await target(s.id, 'seed-plank')
+    expect(t?.scheme).toBeUndefined()
+    expect(t).toMatchObject({ sets: 2, restSeconds: 90 })
+  })
+
+  it('kennt nach dem Aus- und Einschalten von 3/7 die Sollwerte der ersetzten Übung', async () => {
+    const s = await startSession(dayId, db)
+    await swapExerciseInSession(s.id, bench, row, db)
+    await setSession37(s.id, row, true, db)
+    await setSession37(s.id, row, false, db)
+    const t = await target(s.id, row)
+    expect(t).toMatchObject({ sets: 4, repMin: 6, replaces: bench })
+    expect(t?.targetWeightKg).toBeUndefined()
+  })
+
+  it('tauscht auch im freien Training ohne Sollwerte', async () => {
+    const s = await startSession(undefined, db)
+    await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 80, reps: 8 }, db)
+    await swapExerciseInSession(s.id, bench, row, db)
+    expect((await load(s.id)).exerciseIds).toEqual([bench, row])
+    expect((await load(s.id)).targets).toEqual([])
   })
 })
 
