@@ -77,6 +77,8 @@ export interface ExerciseTarget {
   /** Übungen auf Zeit: Haltezeit in Sekunden statt repMin/repMax */
   secMin?: number
   secMax?: number
+  /** Nur im Training: Übung laut Plan, die heute durch diese ersetzt wurde */
+  replaces?: string
 }
 
 export interface PlanExercise extends SyncFields, ExerciseTarget {

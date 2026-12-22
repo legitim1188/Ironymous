@@ -1,4 +1,4 @@
-import { is37, MINI_REST_SECONDS, REPS_37 } from './method37'
+import { DEFAULTS_37, is37, MINI_REST_SECONDS, REPS_37 } from './method37'
 import type { ExerciseTarget, Plan, PlanDay, PlanExercise, PlanGoal, Session } from '../db/types'
 import { secondsRange } from './timed'
 
@@ -69,6 +69,25 @@ export function snapshotTargets(items: PlanExercise[], deload = false): Exercise
     if (pe.secMin !== undefined) t.secMin = pe.secMin
     if (pe.secMax !== undefined) t.secMax = pe.secMax
     out.push(t)
+  }
+  return out
+}
+
+/**
+ * Überträgt Sollwerte auf eine andere Übung (Tausch im Training). Das Zielgewicht entfällt, weil es nur
+ * zur alten Übung passt. Wechselt die Übung auf Zeit oder zurück, entfallen auch die unpassenden Vorgaben.
+ */
+export function transferTarget(t: ExerciseTarget, exerciseId: string, timed: boolean): ExerciseTarget {
+  const out: ExerciseTarget = { ...t, exerciseId }
+  delete out.targetWeightKg
+  if (timed) {
+    if (is37(t)) Object.assign(out, GOAL_DEFAULTS.Allgemein, { sets: Math.min(t.sets, DEFAULTS_37.sets) })
+    delete out.scheme
+    delete out.backoffPercent
+    delete out.rirTarget
+  } else {
+    delete out.secMin
+    delete out.secMax
   }
   return out
 }

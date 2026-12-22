@@ -29,6 +29,8 @@ interface Props {
   onHoldStart?: () => void
   /** finished: mit diesem Satz sind alle geplanten Sätze erledigt */
   onSetSaved: (restSeconds: number, finished: boolean) => void
+  /** Übung nur in diesem Training gegen eine andere tauschen */
+  onSwap: (exercise: Exercise) => void
   /** Zugeklappt: nur Name, Fortschritt und erledigte Sätze, ein Tipp klappt auf */
   collapsed?: boolean
   onExpand?: () => void
@@ -48,8 +50,9 @@ function compactSets(list: SetEntry[]) {
 }
 
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
-export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, collapsed, onExpand }: Props) {
+export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, onSwap, collapsed, onExpand }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
+  const replaced = useLiveQuery(async () => (target?.replaces ? await db.exercises.get(target.replaces) : undefined), [target?.replaces])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
   const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
   const suggestion = history && suggestNext(history, target, exercise, { deload })
@@ -148,6 +151,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           topic={() => exerciseTopic(sessionId, exerciseId, exercise?.name ?? 'Übung', planId)}
         />
       </header>
+      {replaced && <p className="muted small">Heute statt {replaced.name}</p>}
       {lastWorking && lastWorking.length > 0 && (
         <p className="muted small">
           Letztes Mal:{' '}
@@ -161,10 +165,18 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           <strong>Coach:</strong> {suggestion.text}
         </p>
       )}
-      {exercise && !timed && working.length === 0 && (
-        <button className="link small toggle-37" onClick={() => void setSession37(sessionId, exerciseId, !method37)}>
-          {method37 ? 'Heute ohne 3/7-Methode' : 'Heute mit 3/7-Methode'}
-        </button>
+      {exercise && !done && (
+        <div className="card-links">
+          <button className="link small" onClick={() => onSwap(exercise)}>
+            <Icon name="swap" size={16} />
+            Übung tauschen
+          </button>
+          {!timed && working.length === 0 && (
+            <button className="link small" onClick={() => void setSession37(sessionId, exerciseId, !method37)}>
+              {method37 ? 'Heute ohne 3/7-Methode' : 'Heute mit 3/7-Methode'}
+            </button>
+          )}
+        </div>
       )}
       {method37 && <Rounds37 working={working} rounds={target!.sets} />}
       {sets.some((s) => !method37 || s.warmup) && (

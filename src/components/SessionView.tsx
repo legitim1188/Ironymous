@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, startSession } from '../db/repo'
-import type { Session } from '../db/types'
+import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, startSession, swapExerciseInSession, undoSwap } from '../db/repo'
+import type { Exercise, Session } from '../db/types'
 import ExerciseCard from './ExerciseCard'
 import ExercisePicker from './ExercisePicker'
 import PlanDayList from './PlanDayList'
 import RestTimer from './RestTimer'
 import Icon from './Icon'
 import { requestSync } from '../sync/manager'
-import { confirmDialog } from '../ui/overlay'
+import { confirmDialog, showToast } from '../ui/overlay'
 import { unlockAudio } from '../lib/feedback'
 import { useSettings } from '../lib/settings'
 import { is37, REPS_37 } from '../lib/method37'
@@ -33,6 +33,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
   const dayName = day?.name
   const planId = session.planId ?? day?.planId
   const [picking, setPicking] = useState(false)
+  const [swapping, setSwapping] = useState<Exercise | null>(null)
   const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
   // Nur eine Übung ist offen: die gewählte, sonst die erste, die noch nicht fertig ist
   const [chosen, setChosen] = useState<string | null>(null)
@@ -41,15 +42,17 @@ export default function SessionView({ session, onFinished }: { session: Session;
 
   const started = new Date(session.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
   const working = sets.filter((s) => !s.warmup).length
+  // Auch Sätze zeigen, deren Übung nicht mehr in der Liste steht (z. B. „Rückgängig“ nach einem Tausch)
+  const exerciseIds = [...new Set([...session.exerciseIds, ...sets.map((s) => s.exerciseId)])]
   const plannedOf = (id: string) => {
     const t = targets?.find((x) => x.exerciseId === id)
     return t ? t.sets * (is37(t) ? REPS_37.length : 1) : 0
   }
   const doneOf = (id: string) => sets.filter((s) => s.exerciseId === id && !s.warmup).length
   const isDone = (id: string) => plannedOf(id) > 0 && doneOf(id) >= plannedOf(id)
-  const active = chosen && session.exerciseIds.includes(chosen) ? chosen : session.exerciseIds.find((id) => !isDone(id))
-  const plannedTotal = session.exerciseIds.reduce((n, id) => n + plannedOf(id), 0)
-  const doneTotal = session.exerciseIds.reduce((n, id) => n + Math.min(doneOf(id), plannedOf(id)), 0)
+  const active = chosen && exerciseIds.includes(chosen) ? chosen : exerciseIds.find((id) => !isDone(id))
+  const plannedTotal = exerciseIds.reduce((n, id) => n + plannedOf(id), 0)
+  const doneTotal = exerciseIds.reduce((n, id) => n + Math.min(doneOf(id), plannedOf(id)), 0)
 
   async function finish() {
     const ok = await confirmDialog({
@@ -62,6 +65,20 @@ export default function SessionView({ session, onFinished }: { session: Session;
     await finishSession(session.id)
     void requestSync()
     if (sets.length > 0) onFinished(session.id)
+  }
+
+  async function swap(old: Exercise, newId: string) {
+    setSwapping(null)
+    const undo = await swapExerciseInSession(session.id, old.id, newId)
+    if (!undo) return
+    const name = (await db.exercises.get(newId))?.name ?? 'neue Übung'
+    showToast(`${old.name} gegen ${name} getauscht`, {
+      label: 'Rückgängig',
+      run: () =>
+        void undoSwap(undo).then((ok) => {
+          if (!ok) showToast('Der Tausch lässt sich nicht mehr zurücknehmen, weil sich das Training seitdem geändert hat.')
+        }),
+    })
   }
 
   /** Wechselt aus einem Training ohne Sätze direkt zu einem Plantag. */
@@ -120,11 +137,11 @@ export default function SessionView({ session, onFinished }: { session: Session;
         />
       )}
 
-      {session.exerciseIds.length === 0 && (
+      {exerciseIds.length === 0 && (
         <p className="muted">Füge deine erste Übung hinzu. Die Werte vom letzten Mal werden automatisch vorgeschlagen.</p>
       )}
 
-      {session.exerciseIds.map((id) => (
+      {exerciseIds.map((id) => (
         <ExerciseCard
           key={id}
           sessionId={session.id}
@@ -133,6 +150,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           target={targets?.find((t) => t.exerciseId === id)}
           deload={session.deload === 1}
           planId={planId}
+          onSwap={setSwapping}
           onHoldStart={() => setRest(null)}
           collapsed={id !== active}
           onExpand={() => setChosen(id)}
@@ -160,13 +178,23 @@ export default function SessionView({ session, onFinished }: { session: Session;
 
       {picking && (
         <ExercisePicker
-          exclude={session.exerciseIds}
+          exclude={exerciseIds}
           onClose={() => setPicking(false)}
           onPick={async (id) => {
             await addExerciseToSession(session.id, id)
             setChosen(id)
             setPicking(false)
           }}
+        />
+      )}
+
+      {swapping && (
+        <ExercisePicker
+          title={`Ersatz für ${swapping.name}`}
+          initialGroup={swapping.muscleGroup}
+          exclude={exerciseIds}
+          onClose={() => setSwapping(null)}
+          onPick={(id) => void swap(swapping, id)}
         />
       )}
     </section>

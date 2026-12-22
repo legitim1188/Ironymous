@@ -10,15 +10,18 @@ interface Props {
   onPick: (exerciseId: string) => void
   onClose: () => void
   exclude?: string[]
+  title?: string
+  /** Vorausgewählter Filter, z. B. beim Tauschen einer Übung */
+  initialGroup?: MuscleGroup
 }
 
 const GROUPS: MuscleGroup[] = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']
 const EQUIPMENT: Equipment[] = ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']
 
 /** Übung aus dem Katalog suchen und auswählen: zuletzt genutzte oben, Filter nach Muskelgruppe und Gerät. */
-export default function ExercisePicker({ onPick, onClose, exclude = [] }: Props) {
+export default function ExercisePicker({ onPick, onClose, exclude = [], title = 'Übung wählen', initialGroup }: Props) {
   const [query, setQuery] = useState('')
-  const [group, setGroup] = useState<MuscleGroup | null>(null)
+  const [group, setGroup] = useState<MuscleGroup | null>(initialGroup ?? null)
   const [equipment, setEquipment] = useState<Equipment | null>(null)
   const exercises = useLiveQuery(() => db.exercises.where('deleted').equals(0).sortBy('name'))
   const recentIds = useLiveQuery(() => recentExerciseIds(6)) ?? []
@@ -50,13 +53,13 @@ export default function ExercisePicker({ onPick, onClose, exclude = [] }: Props)
   )
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-label="Übung wählen">
+    <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
       <div className="sheet-head">
         <input
           autoFocus
           type="search"
           aria-label="Übung suchen"
-          placeholder="Übung suchen"
+          placeholder={title === 'Übung wählen' ? 'Übung suchen' : title}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

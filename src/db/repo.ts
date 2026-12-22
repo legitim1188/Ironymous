@@ -1,7 +1,8 @@
 import { db as defaultDb, newId, type IronymousDB } from './db'
 import { groupBySession } from '../lib/coach'
-import { blockWeek, GOAL_DEFAULTS, snapshotTargets } from '../lib/plan'
-import { DEFAULTS_37, is37 } from '../lib/method37'
+import { blockWeek, GOAL_DEFAULTS, snapshotTargets, transferTarget } from '../lib/plan'
+import { DEFAULTS_37, is37, REPS_37 } from '../lib/method37'
+import { isTimed } from '../lib/timed'
 import type { ExerciseTarget, Plan, PlanDay, PlanExercise, Session, SetEntry, SetScheme } from './types'
 
 const now = () => Date.now()
@@ -65,6 +66,81 @@ export async function addExerciseToSession(sessionId: string, exerciseId: string
   const session = await db.sessions.get(sessionId)
   if (!session || session.exerciseIds.includes(exerciseId)) return
   await db.sessions.update(sessionId, { exerciseIds: [...session.exerciseIds, exerciseId], updatedAt: now() })
+}
+
+/** Sollwerte des Trainings und die des Plans. Ältere Trainings ohne Kopie lesen den Plan. */
+async function sessionTargets(session: Session, db: IronymousDB) {
+  const planned = session.planDayId ? snapshotTargets(await getPlanExercises(session.planDayId, db), session.deload === 1) : []
+  return { planned, targets: session.targets ?? planned }
+}
+
+/** Stand vor einem Tausch, für „Rückgängig“. */
+export interface SwapUndo {
+  sessionId: string
+  newId: string
+  /** `updatedAt` des Trainings direkt nach dem Tausch */
+  at: number
+  exerciseIds: string[]
+  targets?: ExerciseTarget[]
+}
+
+/**
+ * Tauscht eine Übung nur in diesem Training, der Plan bleibt unverändert. Hat die alte Übung schon Sätze,
+ * bleibt sie mit diesen stehen und die neue übernimmt direkt danach die restlichen Sätze.
+ */
+export async function swapExerciseInSession(
+  sessionId: string,
+  oldId: string,
+  newExerciseId: string,
+  db: IronymousDB = defaultDb,
+): Promise<SwapUndo | undefined> {
+  return db.transaction('rw', [db.sessions, db.sets, db.exercises, db.planExercises], async () => {
+    const session = await db.sessions.get(sessionId)
+    if (!session || !session.exerciseIds.includes(oldId) || session.exerciseIds.includes(newExerciseId)) return undefined
+    const sets = await getSessionSets(sessionId, db)
+    if (sets.some((s) => s.exerciseId === newExerciseId)) return undefined
+    const oldSets = sets.filter((s) => s.exerciseId === oldId)
+    const working = oldSets.filter((s) => !s.warmup).length
+    const { planned, targets } = await sessionTargets(session, db)
+    const old = targets.find((t) => t.exerciseId === oldId)
+
+    const next: ExerciseTarget[] = targets.filter((t) => t.exerciseId !== oldId && t.exerciseId !== newExerciseId)
+    if (old) {
+      // Bei der 3/7-Methode zählt eine angefangene Serie als erledigt
+      const done = Math.min(old.sets, is37(old) ? Math.ceil(working / REPS_37.length) : working)
+      if (done > 0) next.push({ ...old, sets: done })
+      if (old.sets > done) {
+        const original = old.replaces ?? oldId
+        // Zurück zu einer Übung aus dem Plan: deren eigene Sollwerte wieder nehmen
+        const own = planned.find((t) => t.exerciseId === newExerciseId)
+        const target = own ?? transferTarget(old, newExerciseId, isTimed(await db.exercises.get(newExerciseId)))
+        const sets = own && done === 0 ? own.sets : Math.min(target.sets, old.sets - done)
+        next.push({ ...target, sets, ...(original === newExerciseId ? {} : { replaces: original }) })
+      }
+    }
+    const at = Math.max(now(), session.updatedAt + 1)
+    await db.sessions.update(sessionId, {
+      exerciseIds: session.exerciseIds.flatMap((id) => (id !== oldId ? [id] : oldSets.length > 0 ? [oldId, newExerciseId] : [newExerciseId])),
+      targets: next,
+      updatedAt: at,
+    })
+    return { sessionId, newId: newExerciseId, at, exerciseIds: session.exerciseIds, targets: session.targets }
+  })
+}
+
+/** Nimmt einen Tausch zurück. Nicht möglich, wenn es für die neue Übung schon Sätze gibt oder das Training seitdem geändert wurde. */
+export async function undoSwap(undo: SwapUndo, db: IronymousDB = defaultDb): Promise<boolean> {
+  return db.transaction('rw', db.sessions, db.sets, async () => {
+    const session = await db.sessions.get(undo.sessionId)
+    if (!session || session.updatedAt !== undo.at) return false
+    if ((await getSessionSets(undo.sessionId, db)).some((s) => s.exerciseId === undo.newId)) return false
+    await db.sessions.update(undo.sessionId, {
+      exerciseIds: undo.exerciseIds,
+      targets: undo.targets,
+      updatedAt: Math.max(now(), undo.at + 1),
+    })
+    return true
+  })
 }
 
 export async function getSessionSets(sessionId: string, db: IronymousDB = defaultDb): Promise<SetEntry[]> {
@@ -252,12 +328,17 @@ export async function setPlanScheme(id: string, scheme: SetScheme, db: Ironymous
 export async function setSession37(sessionId: string, exerciseId: string, on: boolean, db: IronymousDB = defaultDb) {
   const session = await db.sessions.get(sessionId)
   if (!session) return
-  const planned = session.planDayId ? snapshotTargets(await getPlanExercises(session.planDayId, db), session.deload === 1) : []
-  const targets = session.targets ?? planned
+  const { planned, targets } = await sessionTargets(session, db)
+  // Eingetauschte Übung: Sollwerte der ersetzten Planübung verwenden
+  const replaces = targets.find((t) => t.exerciseId === exerciseId)?.replaces
   const others = targets.filter((t) => t.exerciseId !== exerciseId)
   let next: ExerciseTarget | undefined
   if (on) next = { exerciseId, ...DEFAULTS_37, sets: session.deload === 1 ? 1 : DEFAULTS_37.sets }
-  else next = planned.find((t) => t.exerciseId === exerciseId && !is37(t))
+  else {
+    next = planned.find((t) => t.exerciseId === (replaces ?? exerciseId) && !is37(t))
+    if (next && replaces) next = transferTarget(next, exerciseId, isTimed(await db.exercises.get(exerciseId)))
+  }
+  if (next && replaces) next.replaces = replaces
   await db.sessions.update(sessionId, { targets: next ? [...others, next] : others, updatedAt: now() })
 }
 
