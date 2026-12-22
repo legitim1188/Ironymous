@@ -12,6 +12,7 @@ import { requestSync } from '../sync/manager'
 import { confirmDialog } from '../ui/overlay'
 import { unlockAudio } from '../lib/feedback'
 import { useSettings } from '../lib/settings'
+import { is37, REPS_37 } from '../lib/method37'
 import { useWakeLock } from '../lib/useWakeLock'
 import CoachButton from '../coach/CoachButton'
 import { trainingTopic } from '../coach/topics'
@@ -33,11 +34,22 @@ export default function SessionView({ session, onFinished }: { session: Session;
   const planId = session.planId ?? day?.planId
   const [picking, setPicking] = useState(false)
   const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
+  // Nur eine Übung ist offen: die gewählte, sonst die erste, die noch nicht fertig ist
+  const [chosen, setChosen] = useState<string | null>(null)
   const { keepAwake } = useSettings()
   useWakeLock(keepAwake)
 
   const started = new Date(session.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
   const working = sets.filter((s) => !s.warmup).length
+  const plannedOf = (id: string) => {
+    const t = targets?.find((x) => x.exerciseId === id)
+    return t ? t.sets * (is37(t) ? REPS_37.length : 1) : 0
+  }
+  const doneOf = (id: string) => sets.filter((s) => s.exerciseId === id && !s.warmup).length
+  const isDone = (id: string) => plannedOf(id) > 0 && doneOf(id) >= plannedOf(id)
+  const active = chosen && session.exerciseIds.includes(chosen) ? chosen : session.exerciseIds.find((id) => !isDone(id))
+  const plannedTotal = session.exerciseIds.reduce((n, id) => n + plannedOf(id), 0)
+  const doneTotal = session.exerciseIds.reduce((n, id) => n + Math.min(doneOf(id), plannedOf(id)), 0)
 
   async function finish() {
     const ok = await confirmDialog({
@@ -69,7 +81,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
   }
 
   return (
-    <section>
+    <section className={rest ? 'session resting' : 'session'}>
       <div className="session-head">
         <div>
           <h1>{dayName ?? 'Freies Training'}</h1>
@@ -85,6 +97,19 @@ export default function SessionView({ session, onFinished }: { session: Session;
           </button>
         </div>
       </div>
+
+      {plannedTotal > 0 && (
+        <div
+          className="session-progress"
+          role="progressbar"
+          aria-label="Fortschritt im Training"
+          aria-valuemin={0}
+          aria-valuemax={plannedTotal}
+          aria-valuenow={doneTotal}
+        >
+          <span style={{ width: `${(doneTotal / plannedTotal) * 100}%` }} />
+        </div>
+      )}
 
       {rest && (
         <RestTimer
@@ -109,9 +134,13 @@ export default function SessionView({ session, onFinished }: { session: Session;
           deload={session.deload === 1}
           planId={planId}
           onHoldStart={() => setRest(null)}
-          onSetSaved={(seconds) => {
+          collapsed={id !== active}
+          onExpand={() => setChosen(id)}
+          onSetSaved={(seconds, finished) => {
             unlockAudio()
             setRest({ startedAt: Date.now(), seconds })
+            // Übung fertig: die nächste offene klappt auf
+            if (finished) setChosen(null)
           }}
         />
       ))}
@@ -135,6 +164,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           onClose={() => setPicking(false)}
           onPick={async (id) => {
             await addExerciseToSession(session.id, id)
+            setChosen(id)
             setPicking(false)
           }}
         />
