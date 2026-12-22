@@ -3,6 +3,7 @@ import { addPlanDay, addPlanExercise, getPlanDays, setPlanScheme, updatePlanExer
 import { newId } from '../db/db'
 import type { Equipment, MuscleGroup, PlanExercise } from '../db/types'
 import { buildSummary } from '../lib/coach'
+import { isTimed } from '../lib/timed'
 import { DEFAULTS_37, is37 } from '../lib/method37'
 import { deriveVault } from '../sync/crypto'
 import { loadConfig } from '../sync/sync'
@@ -15,6 +16,9 @@ export interface Proposal {
   sets: number
   repMin: number
   repMax: number
+  /** Übungen auf Zeit: Haltezeit in Sekunden, sonst 0 oder leer */
+  secMin?: number
+  secMax?: number
   targetWeightKg: number
   reason: string
   /** Satzschema: 3-7 = 3/7-Methode (sets zählt dann Serien), sonst normale Sätze */
@@ -150,12 +154,23 @@ const EQUIPMENT: Equipment[] = ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzu
 const NEW = 'neu:'
 const lower = (s?: string) => (s ?? '').trim().toLocaleLowerCase('de')
 
-/** Werte eines Vorschlags, auf sinnvolle Grenzen gebracht. */
-function values(p: Proposal) {
+const MAX_SECONDS = 900
+
+/**
+ * Werte eines Vorschlags, auf sinnvolle Grenzen gebracht. Ob Zeit oder Wiederholungen gelten,
+ * entscheidet die Übung; passt die Angabe nicht dazu, bleibt die Spanne im Plan, wie sie ist.
+ */
+function values(p: Proposal, timed: boolean) {
   const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
+  const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
+  if (timed) {
+    if (!p.secMax || p.secMax <= 0) return { sets, targetWeightKg }
+    const secMin = Math.min(MAX_SECONDS, Math.max(5, Math.round(p.secMin || p.secMax)))
+    return { sets, secMin, secMax: Math.min(MAX_SECONDS, Math.max(secMin, Math.round(p.secMax))), targetWeightKg }
+  }
+  if (!(p.repMax > 0)) return { sets, targetWeightKg }
   const repMin = Math.min(50, Math.max(1, Math.round(p.repMin)))
   const repMax = Math.min(50, Math.max(repMin, Math.round(p.repMax)))
-  const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
   return { sets, repMin, repMax, targetWeightKg }
 }
 
@@ -188,6 +203,7 @@ async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
     muscleGroup: MUSCLES.find((m) => m === p.muscleGroup) ?? 'Brust',
     equipment: EQUIPMENT.find((e) => e === p.equipment) ?? 'Sonstiges',
     custom: 1,
+    ...(p.secMax && p.secMax > 0 ? { timed: 1 as const } : {}),
     deleted: 0,
     updatedAt: Date.now(),
   })
@@ -196,21 +212,23 @@ async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
 
 /** Schreibt Werte und Satzschema eines Vorschlags in eine Planübung. Ein Top-Set bleibt dabei erhalten. */
 async function writeValues(p: Proposal, planExerciseId: string, db: IronymousDB) {
-  const v = values(p)
-  if (p.scheme === '3-7') {
+  const pe = await db.planExercises.get(planExerciseId)
+  const timed = isTimed(pe && (await db.exercises.get(pe.exerciseId)))
+  const v = values(p, timed)
+  // 3/7 gibt es nur mit Wiederholungen
+  if (p.scheme === '3-7' && !timed) {
     await setPlanScheme(planExerciseId, '3-7', db)
     await updatePlanExercise(planExerciseId, { sets: v.sets, repMin: DEFAULTS_37.repMin, repMax: DEFAULTS_37.repMax, targetWeightKg: v.targetWeightKg }, db)
     return
   }
-  if (is37(await db.planExercises.get(planExerciseId))) await setPlanScheme(planExerciseId, 'gerade', db)
+  if (is37(pe)) await setPlanScheme(planExerciseId, 'gerade', db)
   await updatePlanExercise(planExerciseId, v, db)
 }
 
 /** Legt die Übung am Tag an (Werte aus dem Vorschlag). */
 async function addToDay(p: Proposal, planDayId: string, db: IronymousDB): Promise<PlanExercise> {
-  const v = values(p)
   const exerciseId = await catalogExercise(p, db)
-  const pe = await addPlanExercise({ planDayId, exerciseId, sets: v.sets, repMin: v.repMin, repMax: v.repMax }, db)
+  const pe = await addPlanExercise({ planDayId, exerciseId, sets: values(p, false).sets }, db)
   await writeValues(p, pe.id, db)
   return pe
 }

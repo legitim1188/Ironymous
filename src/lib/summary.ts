@@ -6,8 +6,8 @@ export interface SessionSummary {
   workingSets: number
   volume: number
   exercises: number
-  /** Übungen mit neuem Bestwert (geschätztes 1RM) */
-  records: { exerciseId: string; e1rm: number; previous?: number; weightKg: number; reps: number }[]
+  /** Übungen mit neuem Bestwert (geschätztes 1RM, bei Übungen auf Zeit die längste Haltezeit) */
+  records: { exerciseId: string; e1rm: number; previous?: number; weightKg: number; reps: number; seconds?: number }[]
   /** Volumen gegenüber dem letzten Training desselben Plantags (bzw. dem letzten freien Training), in Prozent */
   volumeChangePct?: number
 }
@@ -22,9 +22,16 @@ export function summarizeSession(session: Session, allSessions: Session[], allSe
 
   const records: SessionSummary['records'] = []
   for (const exerciseId of new Set(work.map((s) => s.exerciseId))) {
-    const best = work
-      .filter((s) => s.exerciseId === exerciseId)
-      .reduce((a, b) => (estimateOneRepMax(b.weightKg, b.reps) > estimateOneRepMax(a.weightKg, a.reps) ? b : a))
+    const mine = work.filter((s) => s.exerciseId === exerciseId)
+    const held = mine.filter((s) => s.seconds !== undefined)
+    if (held.length > 0) {
+      const longest = held.reduce((a, b) => (b.seconds! > a.seconds! ? b : a))
+      const earlierHolds = alive.filter((s) => s.exerciseId === exerciseId && !s.warmup && s.seconds !== undefined && earlierIds.has(s.sessionId))
+      if (earlierHolds.length > 0 && longest.seconds! > Math.max(...earlierHolds.map((s) => s.seconds!)))
+        records.push({ exerciseId, e1rm: 0, weightKg: longest.weightKg, reps: 0, seconds: longest.seconds })
+      continue
+    }
+    const best = mine.reduce((a, b) => (estimateOneRepMax(b.weightKg, b.reps) > estimateOneRepMax(a.weightKg, a.reps) ? b : a))
     const e1rm = estimateOneRepMax(best.weightKg, best.reps)
     const before = alive.filter((s) => s.exerciseId === exerciseId && !s.warmup && earlierIds.has(s.sessionId))
     const previous = before.length ? Math.max(...before.map((s) => estimateOneRepMax(s.weightKg, s.reps))) : undefined

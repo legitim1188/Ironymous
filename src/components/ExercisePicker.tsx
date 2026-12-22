@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { recentExerciseIds } from '../db/repo'
 import type { Equipment, Exercise, MuscleGroup } from '../db/types'
+import { isTimed } from '../lib/timed'
 import Icon from './Icon'
 
 interface Props {
@@ -42,6 +43,7 @@ export default function ExercisePicker({ onPick, onClose, exclude = [] }: Props)
         <span>{e.name}</span>
         <span className="muted">
           {e.muscleGroup} · {e.equipment}
+          {isTimed(e) ? ' · auf Zeit' : ''}
         </span>
       </button>
     </li>

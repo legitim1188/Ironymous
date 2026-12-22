@@ -31,6 +31,8 @@ export interface Exercise extends SyncFields {
   muscleGroup: MuscleGroup
   equipment: Equipment
   custom: 0 | 1
+  /** 1 = Übung auf Zeit (Sekunden statt Wiederholungen). Leer = Standard des Katalogs, siehe lib/timed.ts */
+  timed?: 0 | 1
 }
 
 export type PlanGoal = 'Kraft' | 'Muskelaufbau' | 'Allgemein'
@@ -72,6 +74,9 @@ export interface ExerciseTarget {
   backoffPercent?: number
   /** Ziel: so viele Wiederholungen in Reserve */
   rirTarget?: number
+  /** Übungen auf Zeit: Haltezeit in Sekunden statt repMin/repMax */
+  secMin?: number
+  secMax?: number
 }
 
 export interface PlanExercise extends SyncFields, ExerciseTarget {
@@ -102,7 +107,10 @@ export interface SetEntry extends SyncFields {
   exerciseId: string
   setNumber: number
   weightKg: number
+  /** 0 bei Übungen auf Zeit */
   reps: number
+  /** Übungen auf Zeit: gehaltene Sekunden */
+  seconds?: number
   /** Wiederholungen in Reserve, optional */
   rir?: number
   warmup: 0 | 1

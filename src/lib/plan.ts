@@ -1,5 +1,6 @@
 import { is37, MINI_REST_SECONDS, REPS_37 } from './method37'
 import type { ExerciseTarget, Plan, PlanDay, PlanExercise, PlanGoal, Session } from '../db/types'
+import { secondsRange } from './timed'
 
 const WEEK = 7 * 86_400_000
 
@@ -65,6 +66,8 @@ export function snapshotTargets(items: PlanExercise[], deload = false): Exercise
     if (pe.scheme) t.scheme = pe.scheme
     if (pe.backoffPercent !== undefined) t.backoffPercent = pe.backoffPercent
     if (pe.rirTarget !== undefined) t.rirTarget = pe.rirTarget
+    if (pe.secMin !== undefined) t.secMin = pe.secMin
+    if (pe.secMax !== undefined) t.secMax = pe.secMax
     out.push(t)
   }
   return out
@@ -77,8 +80,16 @@ export function backoffWeight(topKg: number, percent = 10, step = 2.5): number {
   return Math.max(0, Math.round((topKg * (1 - percent / 100)) / s) * s)
 }
 
-/** Kurzer Text der Sollwerte, z. B. „1 Top-Set + 2 × 8–12 (−10 %), RIR 2“. */
-export function describeTarget(t: Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'scheme' | 'backoffPercent' | 'rirTarget' | 'targetWeightKg'>): string {
+/** Kurzer Text der Sollwerte, z. B. „1 Top-Set + 2 × 8–12 (−10 %), RIR 2“ oder bei Übungen auf Zeit „3 × 30–60 s“. */
+export function describeTarget(
+  t: Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'scheme' | 'backoffPercent' | 'rirTarget' | 'targetWeightKg' | 'secMin' | 'secMax'>,
+  timed = false,
+): string {
+  if (timed) {
+    const { min, max } = secondsRange(t)
+    const kg = t.targetWeightKg ? `, Ziel ${t.targetWeightKg.toLocaleString('de-DE')} kg` : ''
+    return `${t.sets} × ${min === max ? min : `${min}–${max}`} s${kg}`
+  }
   const reps = t.repMin === t.repMax ? `${t.repMin}` : `${t.repMin}–${t.repMax}`
   let text = is37(t)
     ? `3/7-Methode, ${t.sets} ${t.sets === 1 ? 'Serie' : 'Serien'} mit ${REPS_37.join('-')} Wdh. (${MINI_REST_SECONDS} s Pause dazwischen)`

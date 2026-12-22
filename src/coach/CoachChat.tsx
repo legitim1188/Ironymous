@@ -1,8 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { loadConfig } from '../sync/sync'
 import { applyAllCoachProposals, applyCoachProposal, sendToCoach, useCoach, type CoachTopic } from './store'
+import type { Proposal } from './client'
 
 const fmt = (n: number) => n.toLocaleString('de-DE')
+
+const range = (min: number, max: number) => (min === max ? `${min}` : `${min}–${max}`)
+const proposalRange = (p: Proposal) => (p.secMax && p.secMax > 0 ? `${range(p.secMin || p.secMax, p.secMax)} s` : range(p.repMin, p.repMax))
 
 /**
  * Gesprächsverlauf mit Eingabefeld. Wird auf der Coach-Seite und im Coach-Fenster genutzt.
@@ -56,7 +60,7 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                       {p.day && <> ({p.day})</>}:{' '}
                       {p.scheme === '3-7'
                         ? `3/7-Methode, ${p.sets} ${p.sets === 1 ? 'Serie' : 'Serien'}`
-                        : `${p.sets} × ${p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}`}
+                        : `${p.sets} × ${proposalRange(p)}`}
                       {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
                     </span>
                     {p.reason && <span className="muted small">{p.reason}</span>}

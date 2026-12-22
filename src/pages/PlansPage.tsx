@@ -20,8 +20,9 @@ import {
   updatePlan,
   updatePlanExercise,
 } from '../db/repo'
-import type { Plan, PlanDay, PlanExercise, PlanGoal, SetScheme } from '../db/types'
+import type { Exercise, Plan, PlanDay, PlanExercise, PlanGoal, SetScheme } from '../db/types'
 import { blockWeek, GOAL_DEFAULTS, GOAL_HINT, mondayOf } from '../lib/plan'
+import { isTimed, secondsRange } from '../lib/timed'
 import { is37, MINI_REST_SECONDS, REPS_37 } from '../lib/method37'
 import ExercisePicker from '../components/ExercisePicker'
 import Icon from '../components/Icon'
@@ -297,9 +298,9 @@ function PlanEditor({ plan }: { plan: Plan }) {
 
 function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string; controls: ReactNode }) {
   const items = useLiveQuery(() => getPlanExercises(day.id), [day.id])
-  const names = useLiveQuery(async () => {
+  const exercises = useLiveQuery(async () => {
     const all = await db.exercises.toArray()
-    return new Map(all.map((e) => [e.id, e.name]))
+    return new Map(all.map((e) => [e.id, e]))
   })
   const [picking, setPicking] = useState(false)
 
@@ -325,10 +326,10 @@ function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string
       {items && items.length > 0 ? (
         <Sortable
           items={items}
-          label={(pe) => names?.get(pe.exerciseId) ?? 'Übung'}
+          label={(pe) => exercises?.get(pe.exerciseId)?.name ?? 'Übung'}
           onReorder={(ids) => void reorderPlanExercises(ids)}
         >
-          {(pe, c) => <PlanExerciseRow pe={pe} name={names?.get(pe.exerciseId) ?? '…'} controls={c} />}
+          {(pe, c) => <PlanExerciseRow pe={pe} exercise={exercises?.get(pe.exerciseId)} controls={c} />}
         </Sortable>
       ) : (
         <p className="muted small">Noch keine Übungen an diesem Tag.</p>
@@ -350,14 +351,22 @@ function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string
   )
 }
 
-function PlanExerciseRow({ pe, name, controls }: { pe: PlanExercise; name: string; controls: ReactNode }) {
-  const num = (field: 'sets' | 'repMin' | 'repMax' | 'restSeconds', label: string, width = '3.5rem') => (
+function PlanExerciseRow({ pe, exercise, controls }: { pe: PlanExercise; exercise?: Exercise; controls: ReactNode }) {
+  const name = exercise?.name ?? '…'
+  const timed = isTimed(exercise)
+  const range = secondsRange(pe)
+  const num = (
+    field: 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'secMin' | 'secMax',
+    label: string,
+    width = '3.5rem',
+    value = pe[field],
+  ) => (
     <label className="num-field">
       <span className="muted small">{label}</span>
       <input
         inputMode="numeric"
         style={{ width }}
-        value={pe[field]}
+        value={value}
         onChange={(e) => {
           const v = parseInt(e.target.value, 10)
           if (Number.isFinite(v) && v > 0) updatePlanExercise(pe.id, { [field]: v })
@@ -366,15 +375,24 @@ function PlanExerciseRow({ pe, name, controls }: { pe: PlanExercise; name: strin
     </label>
   )
   const [weight, setWeight] = useState(pe.targetWeightKg !== undefined ? String(pe.targetWeightKg).replace('.', ',') : '')
-  const method37 = is37(pe)
+  const method37 = !timed && is37(pe)
   return (
     <div className="plan-row">
       {controls}
       <span className="plan-row-name">{name}</span>
       <span className="plan-row-fields">
         {num('sets', method37 ? 'Serien' : 'Sätze')}
-        {!method37 && num('repMin', 'Wdh. von')}
-        {!method37 && num('repMax', 'bis')}
+        {timed ? (
+          <>
+            {num('secMin', 'Sek. von', undefined, range.min)}
+            {num('secMax', 'bis', undefined, pe.secMax ?? range.max)}
+          </>
+        ) : method37 ? null : (
+          <>
+            {num('repMin', 'Wdh. von')}
+            {num('repMax', 'bis')}
+          </>
+        )}
         <label className="num-field">
           <span className="muted small">Ziel kg</span>
           <input
@@ -391,57 +409,59 @@ function PlanExerciseRow({ pe, name, controls }: { pe: PlanExercise; name: strin
         </label>
         {num('restSeconds', 'Pause s', '4.5rem')}
       </span>
-      <span className="plan-row-extra">
-        <label className="num-field">
-          <span className="muted small">Sätze als</span>
-          <select
-            value={pe.scheme ?? 'gerade'}
-            onChange={(e) => {
-              const scheme = e.target.value as SetScheme
-              // Beim Wechsel von und zu 3/7 wird das Zielgewicht geleert
-              if (method37 || scheme === '3-7') setWeight('')
-              void setPlanScheme(pe.id, scheme)
-            }}
-          >
-            <option value="gerade">Alle gleich schwer</option>
-            <option value="topset">1 Top-Set + Back-off</option>
-            <option value="3-7">3/7-Methode</option>
-          </select>
-        </label>
-        {pe.scheme === 'topset' && (
+      {!timed && (
+        <span className="plan-row-extra">
           <label className="num-field">
-            <span className="muted small">Back-off −%</span>
-            <input
-              inputMode="numeric"
-              style={{ width: '4rem' }}
-              value={pe.backoffPercent ?? 10}
+            <span className="muted small">Sätze als</span>
+            <select
+              value={pe.scheme ?? 'gerade'}
               onChange={(e) => {
-                const v = parseInt(e.target.value, 10)
-                if (Number.isFinite(v) && v > 0 && v < 50) void updatePlanExercise(pe.id, { backoffPercent: v })
+                const scheme = e.target.value as SetScheme
+                // Beim Wechsel von und zu 3/7 wird das Zielgewicht geleert
+                if (method37 || scheme === '3-7') setWeight('')
+                void setPlanScheme(pe.id, scheme)
               }}
-            />
+            >
+              <option value="gerade">Alle gleich schwer</option>
+              <option value="topset">1 Top-Set + Back-off</option>
+              <option value="3-7">3/7-Methode</option>
+            </select>
           </label>
-        )}
-        {method37 && (
-          <span className="muted small hint-37">
-            Je Serie {REPS_37.join('-')} Wdh. mit gleichem Gewicht, {MINI_REST_SECONDS} s Pause dazwischen
-          </span>
-        )}
-        {!method37 && <label className="num-field">
-          <span className="muted small">RIR-Ziel</span>
-          <select
-            value={pe.rirTarget ?? ''}
-            onChange={(e) => void updatePlanExercise(pe.id, { rirTarget: e.target.value === '' ? undefined : Number(e.target.value) })}
-          >
-            <option value="">–</option>
-            {[0, 1, 2, 3, 4].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>}
-      </span>
+          {pe.scheme === 'topset' && (
+            <label className="num-field">
+              <span className="muted small">Back-off −%</span>
+              <input
+                inputMode="numeric"
+                style={{ width: '4rem' }}
+                value={pe.backoffPercent ?? 10}
+                onChange={(e) => {
+                  const v = parseInt(e.target.value, 10)
+                  if (Number.isFinite(v) && v > 0 && v < 50) void updatePlanExercise(pe.id, { backoffPercent: v })
+                }}
+              />
+            </label>
+          )}
+          {method37 && (
+            <span className="muted small hint-37">
+              Je Serie {REPS_37.join('-')} Wdh. mit gleichem Gewicht, {MINI_REST_SECONDS} s Pause dazwischen
+            </span>
+          )}
+          {!method37 && <label className="num-field">
+            <span className="muted small">RIR-Ziel</span>
+            <select
+              value={pe.rirTarget ?? ''}
+              onChange={(e) => void updatePlanExercise(pe.id, { rirTarget: e.target.value === '' ? undefined : Number(e.target.value) })}
+            >
+              <option value="">–</option>
+              {[0, 1, 2, 3, 4].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>}
+        </span>
+      )}
       <button
         className="icon-button"
         aria-label={`${name} entfernen`}
