@@ -1,4 +1,5 @@
 import { blockWeek, describeTarget } from './plan'
+import { completed37, format37, is37, REPS_37, startWeight37 } from './method37'
 import type { Equipment, Exercise, ExerciseTarget, MuscleGroup, Plan, PlanDay, PlanExercise, Session, SetEntry } from '../db/types'
 
 /**
@@ -48,9 +49,10 @@ export function suggestNext(
   exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'>,
   opts: { deload?: boolean } = {},
 ): Suggestion {
+  if (is37(target)) return suggest37(history, target!, exercise, opts)
   const repMin = target?.repMin ?? 8
   const repMax = target?.repMax ?? 12
-  const sessions = history.map(working).filter((s) => s.length > 0)
+  const sessions = history.map((s) => working(s).filter((x) => x.scheme !== '3-7')).filter((s) => s.length > 0)
   const last = sessions.at(-1)
 
   if (!last) {
@@ -135,6 +137,59 @@ export function suggestNext(
   }
 }
 
+/**
+ * Vorschlag für die 3/7-Methode. Die Wiederholungen stehen fest, gesteigert wird nur das Gewicht:
+ * sobald alle Serien in zwei Trainings nacheinander mit demselben Gewicht voll geschafft sind.
+ */
+function suggest37(
+  history: SetEntry[][],
+  target: Target,
+  exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'>,
+  opts: { deload?: boolean } = {},
+): Suggestion {
+  const reps = REPS_37[0]
+  const inc = increment(exercise?.equipment, exercise?.muscleGroup)
+  const sessions = history.map((s) => working(s).filter((x) => x.scheme === '3-7')).filter((s) => s.length > 0)
+  const last = sessions.at(-1)
+
+  if (!last) {
+    if (target.targetWeightKg) return { kind: 'start', weightKg: target.targetWeightKg, reps, text: `Start mit ${fmt(target.targetWeightKg)} kg` }
+    const w = startWeight37(working(history.flat()), inc)
+    return {
+      kind: 'start',
+      weightKg: w,
+      reps,
+      text:
+        w > 0
+          ? `Start mit ${fmt(w)} kg, etwa 70 % deines geschätzten Maximums`
+          : 'Starte mit einem Gewicht, das du sonst 10–12 Mal schaffst',
+    }
+  }
+
+  const top = topWeight(last)
+  const lighter = Math.max(inc, roundTo(top * 0.9, inc || 1))
+  if (opts.deload) {
+    const w = inc === 0 ? top : lighter
+    return { kind: 'deload', weightKg: w, reps, text: `Deload-Woche: ${inc === 0 ? '' : `${fmt(w)} kg, `}weniger Serien und locker bleiben` }
+  }
+
+  const done = (s?: SetEntry[]) => !!s && s[0].weightKg === top && completed37(s, target.sets)
+  if (done(last)) {
+    if (!done(sessions.at(-2))) {
+      return { kind: 'halten', weightKg: top, reps, text: `${inc === 0 ? 'Alles' : `${fmt(top)} kg`} voll geschafft. Noch einmal so, dann wird gesteigert` }
+    }
+    if (inc === 0) return { kind: 'steigern', weightKg: top, reps, text: 'Zweimal voll geschafft: Zusatzgewicht oder schwerere Variante nehmen' }
+    return { kind: 'steigern', weightKg: top + inc, reps, text: `${fmt(top + inc)} kg: zweimal nacheinander alle Serien voll geschafft` }
+  }
+
+  const recent = sessions.slice(-3)
+  const total = (s: SetEntry[]) => s.reduce((sum, x) => sum + x.reps, 0)
+  if (inc > 0 && recent.length === 3 && recent.every((s) => topWeight(s) === top) && total(recent[2]) <= total(recent[0])) {
+    return { kind: 'deload', weightKg: lighter, reps, text: `Deload: ${fmt(lighter)} kg, seit 3 Trainings kein Fortschritt` }
+  }
+  return { kind: 'halten', weightKg: top, reps, text: `${inc === 0 ? '' : `${fmt(top)} kg halten, `}Ziel: ${REPS_37.join('-')} in jeder Serie voll schaffen` }
+}
+
 /** Gruppiert Sätze einer Übung nach Training, älteste zuerst, höchstens `limit` Trainings. */
 export function groupBySession(sets: SetEntry[], limit = 5): SetEntry[][] {
   const bySession = new Map<string, SetEntry[]>()
@@ -209,13 +264,15 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
   for (const [exerciseId, exSets] of ordered) {
     const ex = exById.get(exerciseId)
     if (!ex) continue
-    const groups = groupBySession(exSets, 5)
-    const parts = groups.map((g) => {
+    const groups = groupBySession(exSets, 8)
+    const parts = groups.slice(-5).map((g) => {
       const date = day(sessionStart.get(g[0].sessionId) ?? g[0].createdAt)
-      const setsText = g
-        .sort((a, b) => a.setNumber - b.setNumber)
-        .map((s) => `${fmt(s.weightKg)}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`)
-        .join(', ')
+      const ordered = g.sort((a, b) => a.setNumber - b.setNumber)
+      const mini = ordered.filter((s) => s.scheme === '3-7')
+      const setsText = [
+        ...ordered.filter((s) => s.scheme !== '3-7').map((s) => `${fmt(s.weightKg)}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`),
+        ...(mini.length > 0 ? [`3/7: ${format37(mini)}`] : []),
+      ].join(', ')
       return `${date}${deloadIds.has(g[0].sessionId) ? ' (Deload)' : ''}: ${setsText}`
     })
     const pe = activePes.find((p) => p.exerciseId === exerciseId)

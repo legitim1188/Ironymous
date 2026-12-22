@@ -53,7 +53,10 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                   <span className="proposal-text">
                     <span>
                       <strong>{p.exercise}</strong>
-                      {p.day && <> ({p.day})</>}: {p.sets} × {p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}
+                      {p.day && <> ({p.day})</>}:{' '}
+                      {p.scheme === '3-7'
+                        ? `3/7-Methode, ${p.sets} ${p.sets === 1 ? 'Serie' : 'Serien'}`
+                        : `${p.sets} × ${p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`}`}
                       {p.targetWeightKg > 0 && <> mit {fmt(p.targetWeightKg)} kg</>}
                     </span>
                     {p.reason && <span className="muted small">{p.reason}</span>}

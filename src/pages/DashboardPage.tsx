@@ -38,7 +38,7 @@ export default function DashboardPage() {
     for (const r of allRecords) {
       const sets = data.sets.filter((x) => x.exerciseId === r.exercise.id && done.has(x.sessionId) && !x.warmup)
       const target = data.planExercises.find((p) => p.exerciseId === r.exercise.id)
-      map.set(r.exercise.id, suggestNext(groupBySession(sets, 4), target, r.exercise).text)
+      map.set(r.exercise.id, suggestNext(groupBySession(sets, 8), target, r.exercise).text)
     }
     return map
   }, [data, allRecords])
