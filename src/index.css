@@ -325,7 +325,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   .sheet {
     inset: 10vh auto auto 50%; transform: translateX(-50%); width: 34rem; max-height: 80vh;
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l);
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); animation: none;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 0 100vmax rgba(0, 0, 0, 0.5); animation: none;
   }
 }
 
@@ -505,6 +505,10 @@ button.danger-solid, button.danger-solid:hover:not(:disabled) { background: var(
   scrollbar-width: none; -webkit-overflow-scrolling: touch;
 }
 .filter-row::-webkit-scrollbar { display: none; }
+/* Im Fenster (Laptop) dürfen Suche und Filter nicht schrumpfen, nur die Liste scrollt */
+.sheet-head, .filter-row { flex: none; }
+.pick-list { min-height: 0; }
+@media (min-width: 900px) { .filter-row { flex-wrap: wrap; overflow: visible; } }
 .filter-row .chip { flex: none; min-height: 36px; padding: 0.3rem 0.8rem; font-size: 0.85rem; font-weight: 550; }
 .pick-list h2 { margin: 1rem 0 0.25rem; }
 .pick-list h2:first-child { margin-top: 0.5rem; }
@@ -622,3 +626,58 @@ article > .card-head > h3 { flex: 1; min-width: 0; }
 .card-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 .card-links .link { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; }
 .hint-37 { align-self: center; }
+
+/* ---------- Gym-Bedienung: eine Übung offen, große Ziele, Pause im Daumenbereich ---------- */
+.session-head h1 { font-size: 1.6rem; }
+.session-progress { height: 4px; margin: 0 0 1rem; border-radius: 999px; background: var(--line); overflow: hidden; }
+.session-progress span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.3s var(--ease); }
+
+.card.collapsed { padding: 0; margin-bottom: 0.6rem; box-shadow: none; }
+.card.collapsed.done { border-color: var(--line); opacity: 0.75; }
+.card-toggle {
+  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 64px; padding: 0.7rem 1rem;
+  background: transparent; color: var(--text); border: 0; border-radius: inherit; text-align: left; font-weight: 500;
+}
+.card-toggle:hover:not(:disabled) { background: var(--panel-2); }
+.card-toggle:active:not(:disabled) { transform: none; background: var(--panel-2); }
+.card-toggle-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.card-toggle-name { font-size: 1.05rem; font-weight: 650; }
+.card-toggle-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.card-toggle > .icon { flex: none; color: var(--muted); }
+.card.active { scroll-margin-top: calc(0.75rem + env(safe-area-inset-top)); border-color: var(--line-strong); }
+.card.active.done { border-color: rgba(61, 220, 132, 0.55); }
+.card.active h3 { font-size: 1.25rem; }
+
+/* Ruhiger Coach-Hinweis: eine Zeile mit Akzentstrich statt Kasten */
+.coach-hint { background: transparent; border-left: 3px solid var(--accent); border-radius: 0; padding: 0.15rem 0 0.15rem 0.7rem; color: var(--muted); }
+.coach-hint.deload, .coach-hint.halten { background: transparent; border-left-color: #facc15; }
+.coach-hint.start { background: transparent; border-left-color: var(--line-strong); }
+
+/* Größere Ziele für verschwitzte Finger */
+.sets li { min-height: 44px; }
+.set-val { font-size: 1.05rem; }
+.tick-button { width: 48px; height: 48px; min-height: 48px; }
+.entry { gap: 0.6rem; }
+.stepper-row button { flex-basis: 3.25rem; width: 3.25rem; min-height: 64px; font-size: 1.6rem; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.stepper-row input { font-size: 1.6rem; }
+.chip { min-height: 48px; font-size: 1.05rem; }
+.save-button { flex-direction: column; gap: 0.1rem; min-height: 68px; font-size: 1.15rem; }
+.save-values { font-size: 0.9rem; font-weight: 600; opacity: 0.75; font-variant-numeric: tabular-nums; }
+
+/* Pause unten über der Tab-Leiste, wo der Daumen ist */
+.rest {
+  position: fixed; top: auto; left: 0.75rem; right: 0.75rem; z-index: 30;
+  bottom: calc(4.6rem + env(safe-area-inset-bottom)); margin: 0; min-height: 64px; padding: 0.5rem 0.5rem 0.5rem 1rem;
+}
+.rest-text { font-size: 1.45rem; }
+.rest-actions { gap: 0.4rem; }
+.rest-adjust, .rest-adjust:hover:not(:disabled) { min-height: 48px; min-width: 48px; padding: 0.3rem 0.6rem; font-size: 0.95rem; }
+.rest .link { min-height: 48px; padding: 0.5rem 0.75rem; font-weight: 650; }
+.session.resting { padding-bottom: 5rem; }
+.toasts { z-index: 45; }
+@media (min-width: 900px) {
+  .rest { left: auto; right: 2rem; bottom: 1.5rem; width: 26rem; }
+}
+.entry { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+.stepper-row button { flex-basis: 2.9rem; width: 2.9rem; }
+article.card.active > .card-head > h3 { flex: 1 1 auto; }

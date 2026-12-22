@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet, setSession37 } from '../db/repo'
@@ -27,9 +27,13 @@ interface Props {
   planId?: string
   /** Stoppuhr einer Übung auf Zeit gestartet (beendet die laufende Pause) */
   onHoldStart?: () => void
-  onSetSaved: (restSeconds: number) => void
+  /** finished: mit diesem Satz sind alle geplanten Sätze erledigt */
+  onSetSaved: (restSeconds: number, finished: boolean) => void
   /** Übung nur in diesem Training gegen eine andere tauschen */
   onSwap: (exercise: Exercise) => void
+  /** Zugeklappt: nur Name, Fortschritt und erledigte Sätze, ein Tipp klappt auf */
+  collapsed?: boolean
+  onExpand?: () => void
 }
 
 const fmt = (n: number) => String(n).replace('.', ',')
@@ -39,8 +43,14 @@ function removeSet(s: SetEntry) {
   showToast(`Satz ${formatSet(s)} gelöscht`, { label: 'Rückgängig', run: () => void restoreSet(s.id) })
 }
 
+/** Sätze kurz: gleiche Sätze als „3 × 60 kg × 8“, sonst einzeln */
+function compactSets(list: SetEntry[]) {
+  const texts = list.map(formatSet)
+  return texts.length > 1 && texts.every((t) => t === texts[0]) ? `${texts.length} × ${texts[0]}` : texts.join(' · ')
+}
+
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
-export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, onSwap }: Props) {
+export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, onSwap, collapsed, onExpand }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const replaced = useLiveQuery(async () => (target?.replaces ? await db.exercises.get(target.replaces) : undefined), [target?.replaces])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
@@ -72,10 +82,53 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const planned = target ? target.sets * (method37 ? REPS_37.length : 1) : 0
   const done = target && working.length >= planned
   const round = Math.floor(working.length / REPS_37.length)
+  const cardRef = useRef<HTMLElement>(null)
+  const wasCollapsed = useRef(collapsed)
+  // Beim Aufklappen (auch automatisch nach der letzten Serie) die Übung nach oben holen
+  useEffect(() => {
+    if (wasCollapsed.current && !collapsed) cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    wasCollapsed.current = collapsed
+  }, [collapsed])
   const labels = sets.map((s, i) => (s.warmup ? 'A' : String(sets.slice(0, i + 1).filter((x) => !x.warmup).length)))
 
+  const progress = target
+    ? method37
+      ? `${Math.min(round, target.sets)}/${target.sets} ${target.sets === 1 ? 'Serie' : 'Serien'}`
+      : `${working.length}/${target.sets}`
+    : working.length > 0
+      ? `${working.length} ${working.length === 1 ? 'Satz' : 'Sätze'}`
+      : undefined
+
+  if (collapsed) {
+    return (
+      <article className={done ? 'card collapsed done' : 'card collapsed'} aria-label={exercise?.name}>
+        <button type="button" className="card-toggle" aria-expanded="false" onClick={onExpand}>
+          <span className="card-toggle-text">
+            <span className="card-toggle-name">{exercise?.name ?? '…'}</span>
+            <span className="muted small">
+              {working.length > 0
+                ? method37
+                  ? format37(working)
+                  : compactSets(working)
+                : target
+                  ? `${target.sets} × ${timed ? `${range.min}–${range.max} s` : method37 ? '3/7' : `${target.repMin}–${target.repMax}`}`
+                  : 'Noch kein Satz'}
+            </span>
+          </span>
+          {progress && (
+            <span className="pill">
+              {done && <Icon name="check" size={14} />}
+              {progress}
+            </span>
+          )}
+          <Icon name="chevron" size={18} />
+        </button>
+      </article>
+    )
+  }
+
   return (
-    <article className={done ? 'card done' : 'card'} aria-label={exercise?.name}>
+    <article ref={cardRef} className={done ? 'card active done' : 'card active'} aria-label={exercise?.name}>
       <header className="card-head">
         <h3>{exercise?.name ?? '…'}</h3>
         {target && (
@@ -104,7 +157,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           Letztes Mal:{' '}
           {lastWorking.every((s) => s.scheme === '3-7')
             ? format37(lastWorking)
-            : lastWorking.map(formatSet).join(' · ')}
+            : compactSets(lastWorking)}
         </p>
       )}
       {suggestion && (
@@ -167,7 +220,11 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
             const value = timed ? { reps: 0, seconds: amount } : { reps: amount }
             await addSet({ sessionId, exerciseId, weightKg, ...value, rir, warmup, scheme: method37 ? '3-7' : undefined })
             tick()
-            if (!warmup) onSetSaved(method37 ? restAfter(working.length, target!.restSeconds) : (target?.restSeconds ?? 90))
+            if (!warmup)
+              onSetSaved(
+                method37 ? restAfter(working.length, target!.restSeconds) : (target?.restSeconds ?? 90),
+                planned > 0 && working.length + 1 >= planned,
+              )
           }}
         />
       )}
@@ -344,8 +401,9 @@ function EntryForm(props: {
           <span>Aufwärmsatz (zählt nicht zum Ziel)</span>
         </label>
       )}
-      <button className="big-button" onClick={save} disabled={saving || holding}>
-        {warmup ? 'Aufwärmsatz speichern' : mini !== undefined ? `${reps} Wdh. speichern` : `Satz ${props.setNumber} speichern`}
+      <button className="big-button save-button" onClick={save} disabled={saving || holding}>
+        <span>{warmup ? 'Aufwärmsatz speichern' : mini !== undefined ? `${reps} Wdh. speichern` : `Satz ${props.setNumber} speichern`}</span>
+        <span className="save-values">{text(weight)}</span>
       </button>
     </>
   )
