@@ -12,6 +12,8 @@ import {
   getExerciseHistory,
   getLastSetsForExercise,
   getSessionSets,
+  setPlanScheme,
+  setSession37,
   startSession,
   updatePlan,
   updatePlanExercise,
@@ -149,5 +151,75 @@ describe('Plan als Vorlage, Training als Protokoll', () => {
     await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 50, reps: 8 }, db)
     await finishSession(s.id, db)
     expect(await getExerciseHistory(bench, undefined, 4, db)).toEqual([])
+  })
+})
+
+describe('3/7-Methode', () => {
+  it('stellt eine Planübung um und wieder zurück', async () => {
+    const plan = await createPlan('P', db)
+    const day = await addPlanDay(plan.id, 'A', db)
+    const pe = await addPlanExercise({ planDayId: day.id, exerciseId: bench }, db)
+    await updatePlanExercise(pe.id, { targetWeightKg: 80 }, db)
+    await setPlanScheme(pe.id, '3-7', db)
+    const on = await db.planExercises.get(pe.id)
+    expect(on).toMatchObject({ scheme: '3-7', sets: 2, repMin: 3, repMax: 7, restSeconds: 150 })
+    expect(on?.targetWeightKg).toBeUndefined()
+    expect(await applyGoalDefaults(plan.id, db)).toBe(0)
+    await setPlanScheme(pe.id, 'gerade', db)
+    expect(await db.planExercises.get(pe.id)).toMatchObject({ scheme: 'gerade', sets: 3, repMin: 8, repMax: 12 })
+  })
+
+  it('schaltet 3/7 nur für das laufende Training um', async () => {
+    const plan = await createPlan('P', db)
+    const day = await addPlanDay(plan.id, 'A', db)
+    const pe = await addPlanExercise({ planDayId: day.id, exerciseId: bench }, db)
+    await addPlanExercise({ planDayId: day.id, exerciseId: squat }, db)
+    const s = await startSession(day.id, db)
+    const targetOf = async (id: string) => (await db.sessions.get(s.id))?.targets?.find((t) => t.exerciseId === id)
+    await setSession37(s.id, bench, true, db)
+    expect(await targetOf(bench)).toMatchObject({ scheme: '3-7', sets: 2 })
+    expect(await targetOf(squat)).toMatchObject({ sets: 3 })
+    expect((await db.planExercises.get(pe.id))?.scheme).toBeUndefined()
+    const set = await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 50, reps: 3, scheme: '3-7' }, db)
+    expect(set.scheme).toBe('3-7')
+    await setSession37(s.id, bench, false, db)
+    expect(await targetOf(bench)).toMatchObject({ sets: 3, repMin: 8 })
+  })
+})
+
+describe('Plantag trotz offenem Training starten', () => {
+  async function planDay(name = 'Push') {
+    const plan = await createPlan('Plan', db)
+    const day = await addPlanDay(plan.id, name, db)
+    await addPlanExercise({ planDayId: day.id, exerciseId: bench }, db)
+    return day
+  }
+
+  it('verwirft ein leeres Training und startet den Plantag', async () => {
+    const day = await planDay()
+    const empty = await startSession(undefined, db)
+    const s = await startSession(day.id, db)
+    expect(s.id).not.toBe(empty.id)
+    expect(s.planDayId).toBe(day.id)
+    expect(s.exerciseIds).toEqual([bench])
+    expect((await db.sessions.get(empty.id))!.deleted).toBe(1)
+    expect((await getActiveSession(db))?.id).toBe(s.id)
+  })
+
+  it('behält ein Training mit Sätzen, auch wenn es nur Aufwärmsätze sind', async () => {
+    const day = await planDay()
+    const open = await startSession(undefined, db)
+    await addSet({ sessionId: open.id, exerciseId: squat, weightKg: 20, reps: 10, warmup: true }, db)
+    expect((await startSession(day.id, db)).id).toBe(open.id)
+    expect((await db.sessions.get(open.id))!.deleted).toBe(0)
+    expect(await getSessionSets(open.id, db)).toHaveLength(1)
+  })
+
+  it('startet denselben Plantag nicht doppelt, auch nicht bei Doppeltipp', async () => {
+    const day = await planDay()
+    await startSession(undefined, db)
+    const [a, b] = await Promise.all([startSession(day.id, db), startSession(day.id, db)])
+    expect(b.id).toBe(a.id)
+    expect(await db.sessions.filter((s) => !s.deleted).count()).toBe(1)
   })
 })

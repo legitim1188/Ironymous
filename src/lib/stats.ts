@@ -1,5 +1,6 @@
 import type { Exercise, Session, SetEntry } from '../db/types'
 import { estimateOneRepMax } from './progress'
+import { isTimed } from './timed'
 
 const DAY = 86_400_000
 
@@ -40,6 +41,8 @@ export interface ExercisePoint {
   /** bestes geschätztes 1RM der Einheit */
   e1rm: number
   topWeight: number
+  /** längste Haltezeit der Einheit, nur bei Übungen auf Zeit */
+  seconds?: number
   volume: number
   sets: number
 }
@@ -60,6 +63,7 @@ export function exerciseHistory(exerciseId: string, sessions: Session[], sets: S
       date: started.get(sessionId)!,
       e1rm: Math.max(...list.map((s) => estimateOneRepMax(s.weightKg, s.reps))),
       topWeight: Math.max(...list.map((s) => s.weightKg)),
+      ...(list.some((s) => s.seconds !== undefined) ? { seconds: Math.max(...list.map((s) => s.seconds ?? 0)) } : {}),
       volume: Math.round(list.reduce((sum, s) => sum + s.weightKg * s.reps, 0)),
       sets: list.length,
     }))
@@ -71,8 +75,10 @@ export interface PersonalRecord {
   e1rm: number
   weightKg: number
   reps: number
+  /** Übungen auf Zeit: längste Haltezeit in Sekunden */
+  seconds?: number
   date: number
-  /** Veränderung des besten 1RM der letzten 4 Wochen gegenüber den 4 Wochen davor, in Prozent */
+  /** Veränderung des besten 1RM (bei Übungen auf Zeit: der längsten Haltezeit) der letzten 4 Wochen gegenüber den 4 Wochen davor, in Prozent */
   trendPct?: number
 }
 
@@ -81,12 +87,17 @@ export function personalRecords(exercises: Exercise[], sessions: Session[], sets
   const started = new Map(sessions.filter((s) => !s.deleted).map((s) => [s.id, s.startedAt]))
   const result: (PersonalRecord & { lastDate: number })[] = []
   for (const ex of exercises) {
-    const list = sets.filter((s) => !s.deleted && !s.warmup && s.exerciseId === ex.id && started.has(s.sessionId))
+    const timed = isTimed(ex)
+    const score = (s: SetEntry) => (timed ? (s.seconds ?? 0) : estimateOneRepMax(s.weightKg, s.reps))
+    // Sätze der jeweils anderen Art (vor dem Umstellen der Übung) sind nicht vergleichbar
+    const list = sets.filter(
+      (s) => !s.deleted && !s.warmup && s.exerciseId === ex.id && started.has(s.sessionId) && (s.seconds !== undefined) === timed,
+    )
     if (!list.length) continue
-    const best = list.reduce((a, b) => (estimateOneRepMax(b.weightKg, b.reps) > estimateOneRepMax(a.weightKg, a.reps) ? b : a))
+    const best = list.reduce((a, b) => (score(b) > score(a) ? b : a))
     const window = (from: number, to: number) => {
       const xs = list.filter((s) => started.get(s.sessionId)! >= from && started.get(s.sessionId)! < to)
-      return xs.length ? Math.max(...xs.map((s) => estimateOneRepMax(s.weightKg, s.reps))) : undefined
+      return xs.length ? Math.max(...xs.map(score)) : undefined
     }
     const recent = window(now - 28 * DAY, now + DAY)
     const before = window(now - 56 * DAY, now - 28 * DAY)
@@ -95,6 +106,7 @@ export function personalRecords(exercises: Exercise[], sessions: Session[], sets
       e1rm: estimateOneRepMax(best.weightKg, best.reps),
       weightKg: best.weightKg,
       reps: best.reps,
+      ...(timed ? { seconds: best.seconds } : {}),
       date: started.get(best.sessionId)!,
       trendPct: recent && before ? Math.round(((recent - before) / before) * 1000) / 10 : undefined,
       lastDate: Math.max(...list.map((s) => started.get(s.sessionId)!)),

@@ -1,7 +1,8 @@
 import { db as defaultDb, newId, type IronymousDB } from './db'
 import { groupBySession } from '../lib/coach'
 import { blockWeek, GOAL_DEFAULTS, snapshotTargets } from '../lib/plan'
-import type { Plan, PlanDay, PlanExercise, Session, SetEntry } from './types'
+import { DEFAULTS_37, is37 } from '../lib/method37'
+import type { ExerciseTarget, Plan, PlanDay, PlanExercise, Session, SetEntry, SetScheme } from './types'
 
 const now = () => Date.now()
 const alive = <T extends { deleted: 0 | 1 }>(rows: T[]) => rows.filter((r) => r.deleted === 0)
@@ -17,27 +18,37 @@ export async function getActiveSession(db: IronymousDB = defaultDb): Promise<Ses
 /**
  * Startet ein Training. Mit `planDayId` werden die Sollwerte des Plantags als Kopie
  * ins Training übernommen (in einer Deload-Woche mit halben Sätzen).
+ *
+ * Läuft schon ein Training, wird es zurückgegeben. Ausnahme: Es hat noch keine Sätze und
+ * ein anderer Plantag ist gewählt. Dann wird das leere Training verworfen und der Plantag gestartet.
  */
 export async function startSession(planDayId?: string, db: IronymousDB = defaultDb): Promise<Session> {
-  const active = await getActiveSession(db)
-  if (active) return active
-  const session: Session = {
-    id: newId(),
-    startedAt: now(),
-    exerciseIds: [],
-    updatedAt: now(),
-    deleted: 0,
-  }
-  if (planDayId) {
-    const day = await db.planDays.get(planDayId)
-    const plan = day ? await db.plans.get(day.planId) : undefined
-    const deload = plan ? (blockWeek(plan, session.startedAt)?.deload ?? false) : false
-    const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
-    Object.assign(session, { planDayId, planId: day?.planId, targets, exerciseIds: targets.map((t) => t.exerciseId) })
-    if (deload) session.deload = 1
-  }
-  await db.sessions.add(session)
-  return session
+  // Als Transaktion, damit zwischen Prüfen und Verwerfen kein Satz dazukommt
+  return db.transaction('rw', [db.sessions, db.sets, db.plans, db.planDays, db.planExercises], async () => {
+    const active = await getActiveSession(db)
+    if (active) {
+      const keep = !planDayId || active.planDayId === planDayId || (await getSessionSets(active.id, db)).length > 0
+      if (keep) return active
+      await finishSession(active.id, db)
+    }
+    const session: Session = {
+      id: newId(),
+      startedAt: now(),
+      exerciseIds: [],
+      updatedAt: now(),
+      deleted: 0,
+    }
+    if (planDayId) {
+      const day = await db.planDays.get(planDayId)
+      const plan = day ? await db.plans.get(day.planId) : undefined
+      const deload = plan ? (blockWeek(plan, session.startedAt)?.deload ?? false) : false
+      const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
+      Object.assign(session, { planDayId, planId: day?.planId, targets, exerciseIds: targets.map((t) => t.exerciseId) })
+      if (deload) session.deload = 1
+    }
+    await db.sessions.add(session)
+    return session
+  })
 }
 
 export async function finishSession(sessionId: string, db: IronymousDB = defaultDb): Promise<void> {
@@ -62,10 +73,11 @@ export async function getSessionSets(sessionId: string, db: IronymousDB = defaul
 }
 
 export async function addSet(
-  input: { sessionId: string; exerciseId: string; weightKg: number; reps: number; rir?: number; warmup?: boolean },
+  input: { sessionId: string; exerciseId: string; weightKg: number; reps: number; seconds?: number; rir?: number; warmup?: boolean; scheme?: SetEntry['scheme'] },
   db: IronymousDB = defaultDb,
 ): Promise<SetEntry> {
-  if (!(input.reps > 0) || !(input.weightKg >= 0)) throw new Error('Ungültiger Satz')
+  const timed = input.seconds !== undefined
+  if (!((timed ? input.seconds! : input.reps) > 0) || !(input.weightKg >= 0)) throw new Error('Ungültiger Satz')
   const existing = (await getSessionSets(input.sessionId, db)).filter((s) => s.exerciseId === input.exerciseId)
   const entry: SetEntry = {
     id: newId(),
@@ -73,13 +85,15 @@ export async function addSet(
     exerciseId: input.exerciseId,
     setNumber: existing.length + 1,
     weightKg: input.weightKg,
-    reps: input.reps,
+    reps: timed ? 0 : input.reps,
+    ...(timed ? { seconds: input.seconds } : {}),
     rir: input.rir,
     warmup: input.warmup ? 1 : 0,
     createdAt: now(),
     updatedAt: now(),
     deleted: 0,
   }
+  if (input.scheme && !input.warmup) entry.scheme = input.scheme
   await db.sets.add(entry)
   await addExerciseToSession(input.sessionId, input.exerciseId, db)
   return entry
@@ -107,7 +121,7 @@ export async function getLastSetsForExercise(
 export async function getExerciseHistory(
   exerciseId: string,
   excludeSessionId?: string,
-  limit = 4,
+  limit = 8,
   db: IronymousDB = defaultDb,
 ): Promise<SetEntry[][]> {
   const deloads = new Set((await db.sessions.filter((s) => s.deload === 1).toArray()).map((s) => s.id))
@@ -146,6 +160,8 @@ export async function applyGoalDefaults(planId: string, db: IronymousDB = defaul
   let n = 0
   for (const day of await getPlanDays(planId, db)) {
     for (const pe of await getPlanExercises(day.id, db)) {
+      // Bei der 3/7-Methode sind Wiederholungen und Pausen fest
+      if (is37(pe)) continue
       await updatePlanExercise(pe.id, { ...d }, db)
       n++
     }
@@ -207,11 +223,42 @@ export async function addPlanExercise(
 export async function updatePlanExercise(
   id: string,
   changes: Partial<
-    Pick<PlanExercise, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'targetWeightKg' | 'scheme' | 'backoffPercent' | 'rirTarget'>
+    Pick<PlanExercise, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'targetWeightKg' | 'scheme' | 'backoffPercent' | 'rirTarget' | 'secMin' | 'secMax'>
   >,
   db: IronymousDB = defaultDb,
 ) {
   await db.planExercises.update(id, { ...changes, updatedAt: now() })
+}
+
+/**
+ * Stellt eine Planübung auf ein anderes Satzschema um. Von und zur 3/7-Methode wechseln auch
+ * Sätze, Wiederholungen und Pause, und das Zielgewicht wird geleert (es passt nicht mehr).
+ */
+export async function setPlanScheme(id: string, scheme: SetScheme, db: IronymousDB = defaultDb) {
+  const pe = await db.planExercises.get(id)
+  if (!pe || (pe.scheme ?? 'gerade') === scheme) return
+  if (scheme === '3-7') {
+    await updatePlanExercise(id, { ...DEFAULTS_37, rirTarget: undefined, targetWeightKg: undefined }, db)
+  } else if (is37(pe)) {
+    const day = await db.planDays.get(pe.planDayId)
+    const plan = day ? await db.plans.get(day.planId) : undefined
+    await updatePlanExercise(id, { ...GOAL_DEFAULTS[plan?.goal ?? 'Allgemein'], scheme, targetWeightKg: undefined }, db)
+  } else {
+    await updatePlanExercise(id, { scheme }, db)
+  }
+}
+
+/** Schaltet die 3/7-Methode für eine Übung nur in diesem Training ein oder aus. Der Plan bleibt, wie er ist. */
+export async function setSession37(sessionId: string, exerciseId: string, on: boolean, db: IronymousDB = defaultDb) {
+  const session = await db.sessions.get(sessionId)
+  if (!session) return
+  const planned = session.planDayId ? snapshotTargets(await getPlanExercises(session.planDayId, db), session.deload === 1) : []
+  const targets = session.targets ?? planned
+  const others = targets.filter((t) => t.exerciseId !== exerciseId)
+  let next: ExerciseTarget | undefined
+  if (on) next = { exerciseId, ...DEFAULTS_37, sets: session.deload === 1 ? 1 : DEFAULTS_37.sets }
+  else next = planned.find((t) => t.exerciseId === exerciseId && !is37(t))
+  await db.sessions.update(sessionId, { targets: next ? [...others, next] : others, updatedAt: now() })
 }
 
 export async function deletePlanExercise(id: string, db: IronymousDB = defaultDb) {
@@ -222,10 +269,11 @@ export async function deletePlanExercise(id: string, db: IronymousDB = defaultDb
 
 export async function updateSet(
   setId: string,
-  changes: Partial<Pick<SetEntry, 'weightKg' | 'reps' | 'rir'>>,
+  changes: Partial<Pick<SetEntry, 'weightKg' | 'reps' | 'seconds' | 'rir'>>,
   db: IronymousDB = defaultDb,
 ) {
   if (changes.reps !== undefined && !(changes.reps > 0)) throw new Error('Ungültige Wiederholungen')
+  if (changes.seconds !== undefined && !(changes.seconds > 0)) throw new Error('Ungültige Zeit')
   if (changes.weightKg !== undefined && !(changes.weightKg >= 0)) throw new Error('Ungültiges Gewicht')
   await db.sets.update(setId, { ...changes, updatedAt: now() })
 }

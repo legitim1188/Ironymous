@@ -31,6 +31,8 @@ export interface Exercise extends SyncFields {
   muscleGroup: MuscleGroup
   equipment: Equipment
   custom: 0 | 1
+  /** 1 = Übung auf Zeit (Sekunden statt Wiederholungen). Leer = Standard des Katalogs, siehe lib/timed.ts */
+  timed?: 0 | 1
 }
 
 export type PlanGoal = 'Kraft' | 'Muskelaufbau' | 'Allgemein'
@@ -52,12 +54,16 @@ export interface PlanDay extends SyncFields {
   order: number
 }
 
-/** gerade: alle Sätze gleich. topset: ein schwerer Satz, danach Back-off-Sätze mit weniger Gewicht. */
-export type SetScheme = 'gerade' | 'topset'
+/**
+ * gerade: alle Sätze gleich. topset: ein schwerer Satz, danach Back-off-Sätze mit weniger Gewicht.
+ * 3-7: Serien aus 3, 4, 5, 6 und 7 Wdh. mit 15 s Pause (siehe lib/method37.ts).
+ */
+export type SetScheme = 'gerade' | 'topset' | '3-7'
 
 /** Sollwerte einer Übung. Steht in der Vorlage (PlanExercise) und als Kopie im Training (Session.targets). */
 export interface ExerciseTarget {
   exerciseId: string
+  /** Anzahl Sätze; bei der 3/7-Methode Anzahl Serien zu je fünf Teilsätzen */
   sets: number
   repMin: number
   repMax: number
@@ -68,6 +74,9 @@ export interface ExerciseTarget {
   backoffPercent?: number
   /** Ziel: so viele Wiederholungen in Reserve */
   rirTarget?: number
+  /** Übungen auf Zeit: Haltezeit in Sekunden statt repMin/repMax */
+  secMin?: number
+  secMax?: number
 }
 
 export interface PlanExercise extends SyncFields, ExerciseTarget {
@@ -98,9 +107,14 @@ export interface SetEntry extends SyncFields {
   exerciseId: string
   setNumber: number
   weightKg: number
+  /** 0 bei Übungen auf Zeit */
   reps: number
+  /** Übungen auf Zeit: gehaltene Sekunden */
+  seconds?: number
   /** Wiederholungen in Reserve, optional */
   rir?: number
   warmup: 0 | 1
+  /** Teilsatz der 3/7-Methode; wird getrennt von normalen Sätzen gesteigert */
+  scheme?: '3-7'
   createdAt: number
 }

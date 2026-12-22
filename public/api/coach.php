@@ -10,7 +10,7 @@
  * Anfrage (POST, JSON):
  *   { "id": "<64 hex>", "token": "<64 hex>", "summary": "...", "messages": [{ "role": "user"|"assistant", "content": "..." }] }
  * Antwort:
- *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason", "day" }], "budget": { "usedUsd", "limitUsd" } }
+ *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "secMin", "secMax", "targetWeightKg", "reason", "day", "muscleGroup", "equipment", "scheme" }], "budget": { "usedUsd", "limitUsd" } }
  */
 
 declare(strict_types=1);
@@ -101,8 +101,16 @@ Du bekommst eine anonyme Zusammenfassung der letzten Trainings (Übungen, Sätze
 Grundsätze: doppelte Progression (erst Wiederholungen bis zum oberen Ende, dann Gewicht erhöhen), sinnvolle Steigerungen (Grundübungen 2,5 kg, Isolationsübungen 1–2 kg),
 Deload um etwa 10 % nach mehreren Stagnationen, ausgewogenes Volumen pro Muskelgruppe. Gib keine medizinischen Diagnosen; bei Schmerzen rate zu ärztlicher Abklärung.
 Beachte das Ziel des Plans (Kraft, Muskelaufbau, Allgemein), die Woche im Trainingsblock und die Deload-Woche. Deload-Trainings sind im Verlauf markiert und zählen nicht als Stagnation.
-Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung.
-Trage in "day" exakt den Namen des Trainingstags ein, für den die Änderung gilt (leer, wenn die Übung nur an einem Tag vorkommt).
+Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung oder aus dem Übungskatalog.
+Ein Vorschlag kann eine Übung im Plan ändern oder eine neue Übung hinzufügen; schlägst du ein ganzes Programm vor, trage jede Übung jedes Tages als eigenen Vorschlag ein.
+Neue Übungen nimm möglichst aus dem Übungskatalog. Gibt es sie dort nicht, wähle einen kurzen deutschen Namen; "muscleGroup" und "equipment" beschreiben die Übung (Pflicht, auch bei bekannten Übungen).
+3/7-Methode ("scheme": "3-7"): eine Serie sind fünf Teilsätze mit 3, 4, 5, 6 und 7 Wiederholungen bei gleichem Gewicht (etwa 70 % des 1RM) und 15 s Pause, üblich sind 2 Serien mit 150 s Pause. "sets" zählt dann Serien, "repMin" ist 3 und "repMax" 7. Gewicht erst erhöhen, wenn alle Serien in zwei Trainings nacheinander voll geschafft sind.
+Steht eine Übung im Plan mit 3/7-Methode, behalte "scheme": "3-7" bei, außer du empfiehlst ausdrücklich den Wechsel. Schlage 3/7 neu nur vor, wenn danach gefragt wird oder es klar passt; sonst ist "scheme" "normal".
+Beginnt eine Frage mit "[Kontext: …]", kommt sie direkt aus dem laufenden Training oder aus einem geöffneten Plan; beziehe dich darauf.
+Während eines Trainings antworte besonders kurz (2–4 Sätze). Bei einer Frage zu einem Plan beziehen sich Vorschläge nur auf Übungen dieses Plans.
+Trage in "day" exakt den Namen des Trainingstags ein, für den die Änderung gilt. Bei einem neuen Tag wähle einen kurzen Namen (z. B. "Push", "Oberkörper A"); der Tag wird dann angelegt. Leer nur, wenn der Plan genau einen Tag hat oder die Übung nur an einem Tag vorkommt.
+Übungen auf Zeit (z. B. Plank, in den Daten mit "auf Zeit" oder Sekunden wie "45s") haben Haltezeiten statt Wiederholungen: setze dort "secMin" und "secMax" in Sekunden und "repMin" und "repMax" auf 0. Steigere erst die Zeit, dann Zusatzgewicht oder eine schwerere Variante.
+Bei allen anderen Übungen sind "secMin" und "secMax" 0. Ob eine vorhandene Übung auf Zeit läuft, steht in den Daten; ändere das nicht. Die 3/7-Methode gibt es für Übungen auf Zeit nicht ("scheme" ist dort "normal").
 Ohne konkrete Planänderung bleibt "proposals" leer. Das Feld "reply" ist deine Antwort an den Nutzer (Markdown erlaubt).
 TXT;
 
@@ -119,11 +127,16 @@ $schema = [
                     'sets' => ['type' => 'integer'],
                     'repMin' => ['type' => 'integer'],
                     'repMax' => ['type' => 'integer'],
+                    'secMin' => ['type' => 'integer'],
+                    'secMax' => ['type' => 'integer'],
                     'targetWeightKg' => ['type' => 'number'],
                     'reason' => ['type' => 'string'],
                     'day' => ['type' => 'string'],
+                    'muscleGroup' => ['type' => 'string', 'enum' => ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']],
+                    'equipment' => ['type' => 'string', 'enum' => ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']],
+                    'scheme' => ['type' => 'string', 'enum' => ['normal', '3-7']],
                 ],
-                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason', 'day'],
+                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'secMin', 'secMax', 'targetWeightKg', 'reason', 'day', 'muscleGroup', 'equipment', 'scheme'],
                 'additionalProperties' => false,
             ],
         ],

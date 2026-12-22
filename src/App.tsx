@@ -14,6 +14,7 @@ import { useSettings } from './lib/settings'
 import Icon from './components/Icon'
 import { NAV } from './nav'
 import { OverlayHost } from './ui/OverlayHost'
+import CoachSheet from './coach/CoachSheet'
 
 const MORE_ROUTES = ['/mehr', '/plaene', '/uebungen', '/daten', '/einstellungen']
 
@@ -73,6 +74,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <CoachSheet />
       <OverlayHost />
     </div>
   )
