@@ -1,8 +1,9 @@
 import { db as defaultDb, type IronymousDB } from '../db/db'
-import { addPlanDay, addPlanExercise, getPlanDays, updatePlanExercise } from '../db/repo'
+import { addPlanDay, addPlanExercise, getPlanDays, setPlanScheme, updatePlanExercise } from '../db/repo'
 import { newId } from '../db/db'
 import type { Equipment, MuscleGroup, PlanExercise } from '../db/types'
 import { buildSummary } from '../lib/coach'
+import { DEFAULTS_37, is37 } from '../lib/method37'
 import { deriveVault } from '../sync/crypto'
 import { loadConfig } from '../sync/sync'
 
@@ -16,6 +17,8 @@ export interface Proposal {
   repMax: number
   targetWeightKg: number
   reason: string
+  /** Satzschema: 3-7 = 3/7-Methode (sets zählt dann Serien), sonst normale Sätze */
+  scheme?: 'normal' | '3-7'
   /** Name des Trainingstags, für den der Vorschlag gilt (kann leer sein) */
   day?: string
   /** Für neue Übungen, die es im Katalog noch nicht gibt */
@@ -191,12 +194,24 @@ async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
   return id
 }
 
+/** Schreibt Werte und Satzschema eines Vorschlags in eine Planübung. Ein Top-Set bleibt dabei erhalten. */
+async function writeValues(p: Proposal, planExerciseId: string, db: IronymousDB) {
+  const v = values(p)
+  if (p.scheme === '3-7') {
+    await setPlanScheme(planExerciseId, '3-7', db)
+    await updatePlanExercise(planExerciseId, { sets: v.sets, repMin: DEFAULTS_37.repMin, repMax: DEFAULTS_37.repMax, targetWeightKg: v.targetWeightKg }, db)
+    return
+  }
+  if (is37(await db.planExercises.get(planExerciseId))) await setPlanScheme(planExerciseId, 'gerade', db)
+  await updatePlanExercise(planExerciseId, v, db)
+}
+
 /** Legt die Übung am Tag an (Werte aus dem Vorschlag). */
 async function addToDay(p: Proposal, planDayId: string, db: IronymousDB): Promise<PlanExercise> {
   const v = values(p)
   const exerciseId = await catalogExercise(p, db)
   const pe = await addPlanExercise({ planDayId, exerciseId, sets: v.sets, repMin: v.repMin, repMax: v.repMax }, db)
-  await updatePlanExercise(pe.id, v, db)
+  await writeValues(p, pe.id, db)
   return pe
 }
 
@@ -230,6 +245,6 @@ export async function applyProposal(
     const pe = await addToDay(p, target.planExerciseId.slice(NEW.length), db)
     return { applied: { planExerciseId: pe.id, label: target.label }, choices }
   }
-  await updatePlanExercise(target.planExerciseId, values(p), db)
+  await writeValues(p, target.planExerciseId, db)
   return { applied: target, choices }
 }

@@ -1,3 +1,4 @@
+import { is37, MINI_REST_SECONDS, REPS_37 } from './method37'
 import type { ExerciseTarget, Plan, PlanDay, PlanExercise, PlanGoal, Session } from '../db/types'
 
 const WEEK = 7 * 86_400_000
@@ -79,8 +80,9 @@ export function backoffWeight(topKg: number, percent = 10, step = 2.5): number {
 /** Kurzer Text der Sollwerte, z. B. „1 Top-Set + 2 × 8–12 (−10 %), RIR 2“. */
 export function describeTarget(t: Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'scheme' | 'backoffPercent' | 'rirTarget' | 'targetWeightKg'>): string {
   const reps = t.repMin === t.repMax ? `${t.repMin}` : `${t.repMin}–${t.repMax}`
-  let text =
-    t.scheme === 'topset'
+  let text = is37(t)
+    ? `3/7-Methode, ${t.sets} ${t.sets === 1 ? 'Serie' : 'Serien'} mit ${REPS_37.join('-')} Wdh. (${MINI_REST_SECONDS} s Pause dazwischen)`
+    : t.scheme === 'topset'
       ? `1 Top-Set${t.sets > 1 ? ` + ${t.sets - 1} Back-off (−${t.backoffPercent ?? 10} %)` : ''}, ${reps} Wdh.`
       : `${t.sets} × ${reps} Wdh.`
   if (t.targetWeightKg) text += `, Ziel ${t.targetWeightKg.toLocaleString('de-DE')} kg`

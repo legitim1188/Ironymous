@@ -594,3 +594,16 @@ article > .card-head > h3 { flex: 1; min-width: 0; }
 }
 .plan-title h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-all { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+
+/* ---------- 3/7-Methode ---------- */
+.rounds-37 { margin: 0.75rem 0 0.5rem; display: grid; gap: 0.5rem; justify-items: start; }
+.round-37 { display: grid; grid-template-columns: 4rem repeat(5, minmax(0, 1fr)); align-items: center; gap: 0.4rem; width: 100%; max-width: 26rem; }
+.mini-37 {
+  display: grid; place-items: center; height: 40px; border-radius: var(--radius-s);
+  border: 1.5px dashed var(--line-strong); color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.mini-37.next { border: 2px solid var(--accent); color: var(--text); }
+.mini-37.ok { border: 0; background: var(--accent); color: var(--accent-ink); }
+.mini-37.short { border: 0; background: rgba(250, 204, 21, 0.18); color: var(--warn); }
+.toggle-37 { padding-left: 0; }
+.hint-37 { align-self: center; }

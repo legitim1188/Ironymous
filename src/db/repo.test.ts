@@ -12,6 +12,8 @@ import {
   getExerciseHistory,
   getLastSetsForExercise,
   getSessionSets,
+  setPlanScheme,
+  setSession37,
   startSession,
   updatePlan,
   updatePlanExercise,
@@ -149,5 +151,38 @@ describe('Plan als Vorlage, Training als Protokoll', () => {
     await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 50, reps: 8 }, db)
     await finishSession(s.id, db)
     expect(await getExerciseHistory(bench, undefined, 4, db)).toEqual([])
+  })
+})
+
+describe('3/7-Methode', () => {
+  it('stellt eine Planübung um und wieder zurück', async () => {
+    const plan = await createPlan('P', db)
+    const day = await addPlanDay(plan.id, 'A', db)
+    const pe = await addPlanExercise({ planDayId: day.id, exerciseId: bench }, db)
+    await updatePlanExercise(pe.id, { targetWeightKg: 80 }, db)
+    await setPlanScheme(pe.id, '3-7', db)
+    const on = await db.planExercises.get(pe.id)
+    expect(on).toMatchObject({ scheme: '3-7', sets: 2, repMin: 3, repMax: 7, restSeconds: 150 })
+    expect(on?.targetWeightKg).toBeUndefined()
+    expect(await applyGoalDefaults(plan.id, db)).toBe(0)
+    await setPlanScheme(pe.id, 'gerade', db)
+    expect(await db.planExercises.get(pe.id)).toMatchObject({ scheme: 'gerade', sets: 3, repMin: 8, repMax: 12 })
+  })
+
+  it('schaltet 3/7 nur für das laufende Training um', async () => {
+    const plan = await createPlan('P', db)
+    const day = await addPlanDay(plan.id, 'A', db)
+    const pe = await addPlanExercise({ planDayId: day.id, exerciseId: bench }, db)
+    await addPlanExercise({ planDayId: day.id, exerciseId: squat }, db)
+    const s = await startSession(day.id, db)
+    const targetOf = async (id: string) => (await db.sessions.get(s.id))?.targets?.find((t) => t.exerciseId === id)
+    await setSession37(s.id, bench, true, db)
+    expect(await targetOf(bench)).toMatchObject({ scheme: '3-7', sets: 2 })
+    expect(await targetOf(squat)).toMatchObject({ sets: 3 })
+    expect((await db.planExercises.get(pe.id))?.scheme).toBeUndefined()
+    const set = await addSet({ sessionId: s.id, exerciseId: bench, weightKg: 50, reps: 3, scheme: '3-7' }, db)
+    expect(set.scheme).toBe('3-7')
+    await setSession37(s.id, bench, false, db)
+    expect(await targetOf(bench)).toMatchObject({ sets: 3, repMin: 8 })
   })
 })
