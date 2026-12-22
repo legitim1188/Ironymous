@@ -1,6 +1,7 @@
 import { db as defaultDb, type IronymousDB } from '../db/db'
-import { updatePlanExercise } from '../db/repo'
-import type { PlanExercise } from '../db/types'
+import { addPlanDay, addPlanExercise, getPlanDays, updatePlanExercise } from '../db/repo'
+import { newId } from '../db/db'
+import type { Equipment, MuscleGroup, PlanExercise } from '../db/types'
 import { buildSummary } from '../lib/coach'
 import { deriveVault } from '../sync/crypto'
 import { loadConfig } from '../sync/sync'
@@ -17,6 +18,9 @@ export interface Proposal {
   reason: string
   /** Name des Trainingstags, für den der Vorschlag gilt (kann leer sein) */
   day?: string
+  /** Für neue Übungen, die es im Katalog noch nicht gibt */
+  muscleGroup?: string
+  equipment?: string
   applied?: boolean
   /** Wo der Vorschlag übernommen wurde */
   appliedTo?: string
@@ -24,6 +28,7 @@ export interface Proposal {
 
 /** Eine Stelle im Plan, auf die ein Vorschlag passt. */
 export interface ProposalTarget {
+  /** Bestehende Planübung, oder bei einer neuen Übung der Tag, an dem sie angelegt wird (`neu:<planDayId>`) */
   planExerciseId: string
   /** z. B. „PPL · Push“ */
   label: string
@@ -137,8 +142,67 @@ export async function proposalTargets(
   return (sameDay.length > 0 ? sameDay : all).map((x) => ({ planExerciseId: x.pe.id, label: x.label }))
 }
 
+const MUSCLES: MuscleGroup[] = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']
+const EQUIPMENT: Equipment[] = ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']
+const NEW = 'neu:'
+const lower = (s?: string) => (s ?? '').trim().toLocaleLowerCase('de')
+
+/** Werte eines Vorschlags, auf sinnvolle Grenzen gebracht. */
+function values(p: Proposal) {
+  const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
+  const repMin = Math.min(50, Math.max(1, Math.round(p.repMin)))
+  const repMax = Math.min(50, Math.max(repMin, Math.round(p.repMax)))
+  const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
+  return { sets, repMin, repMax, targetWeightKg }
+}
+
 /**
- * Übernimmt einen Vorschlag in genau eine Planübung. Passt er auf mehrere Stellen
+ * Wohin eine Übung, die noch nicht im Plan steht, neu kommt: der vom Coach genannte Tag
+ * (wird angelegt, falls es ihn nicht gibt), sonst der einzige Tag des Plans.
+ * Ohne planId nur, wenn genau ein Plan aktiv ist. Bei mehreren Tagen ohne Angabe: Auswahl.
+ */
+async function newTargets(p: Proposal, db: IronymousDB, planId?: string): Promise<ProposalTarget[] | 'create-day'> {
+  const plans = (await db.plans.toArray()).filter((x) => !x.deleted && (planId ? x.id === planId : x.active))
+  if (plans.length !== 1) return []
+  const plan = plans[0]
+  const days = await getPlanDays(plan.id, db)
+  const label = (dayName: string) => `${plan.name} · ${dayName} (neu)`
+  const wanted = lower(p.day)
+  const same = wanted ? days.find((d) => lower(d.name) === wanted) : undefined
+  if (same) return [{ planExerciseId: NEW + same.id, label: label(same.name) }]
+  if (wanted || days.length === 0) return 'create-day'
+  return days.map((d) => ({ planExerciseId: NEW + d.id, label: label(d.name) }))
+}
+
+/** Übung aus dem Katalog (gleicher Name) oder neu als eigene Übung anlegen. */
+async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
+  const found = (await db.exercises.toArray()).find((e) => !e.deleted && lower(e.name) === lower(p.exercise))
+  if (found) return found.id
+  const id = newId()
+  await db.exercises.add({
+    id,
+    name: p.exercise.trim(),
+    muscleGroup: MUSCLES.find((m) => m === p.muscleGroup) ?? 'Brust',
+    equipment: EQUIPMENT.find((e) => e === p.equipment) ?? 'Sonstiges',
+    custom: 1,
+    deleted: 0,
+    updatedAt: Date.now(),
+  })
+  return id
+}
+
+/** Legt die Übung am Tag an (Werte aus dem Vorschlag). */
+async function addToDay(p: Proposal, planDayId: string, db: IronymousDB): Promise<PlanExercise> {
+  const v = values(p)
+  const exerciseId = await catalogExercise(p, db)
+  const pe = await addPlanExercise({ planDayId, exerciseId, sets: v.sets, repMin: v.repMin, repMax: v.repMax }, db)
+  await updatePlanExercise(pe.id, v, db)
+  return pe
+}
+
+/**
+ * Übernimmt einen Vorschlag in genau eine Planübung. Steht die Übung noch nicht im Plan,
+ * wird sie neu angelegt (bei Bedarf samt Trainingstag). Passt er auf mehrere Stellen
  * und ist keine gewählt, wird nichts geändert und die Auswahl zurückgegeben.
  */
 export async function applyProposal(
@@ -147,13 +211,25 @@ export async function applyProposal(
   db: IronymousDB = defaultDb,
   planId?: string,
 ): Promise<{ applied: ProposalTarget | null; choices: ProposalTarget[] }> {
-  const choices = await proposalTargets(p, db, planId)
+  if (!p.exercise?.trim()) return { applied: null, choices: [] }
+  let choices = await proposalTargets(p, db, planId)
+  if (choices.length === 0) {
+    const fresh = await newTargets(p, db, planId)
+    if (fresh === 'create-day') {
+      const plan = planId ? await db.plans.get(planId) : (await db.plans.toArray()).find((x) => !x.deleted && x.active)
+      if (!plan) return { applied: null, choices: [] }
+      const day = await addPlanDay(plan.id, p.day?.trim() || 'Tag A', db)
+      const pe = await addToDay(p, day.id, db)
+      return { applied: { planExerciseId: pe.id, label: `${plan.name} · ${day.name} (neu)` }, choices: [] }
+    }
+    choices = fresh
+  }
   const target = planExerciseId ? choices.find((c) => c.planExerciseId === planExerciseId) : choices.length === 1 ? choices[0] : undefined
   if (!target) return { applied: null, choices }
-  const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
-  const repMin = Math.min(50, Math.max(1, Math.round(p.repMin)))
-  const repMax = Math.min(50, Math.max(repMin, Math.round(p.repMax)))
-  const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
-  await updatePlanExercise(target.planExerciseId, { sets, repMin, repMax, targetWeightKg }, db)
+  if (target.planExerciseId.startsWith(NEW)) {
+    const pe = await addToDay(p, target.planExerciseId.slice(NEW.length), db)
+    return { applied: { planExerciseId: pe.id, label: target.label }, choices }
+  }
+  await updatePlanExercise(target.planExerciseId, values(p), db)
   return { applied: target, choices }
 }
