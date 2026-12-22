@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets } from '../db/repo'
-import type { Session } from '../db/types'
+import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, swapExerciseInSession, undoSwap } from '../db/repo'
+import type { Exercise, Session } from '../db/types'
 import ExerciseCard from './ExerciseCard'
 import ExercisePicker from './ExercisePicker'
 import RestTimer from './RestTimer'
 import Icon from './Icon'
 import { requestSync } from '../sync/manager'
-import { confirmDialog } from '../ui/overlay'
+import { confirmDialog, showToast } from '../ui/overlay'
 import { unlockAudio } from '../lib/feedback'
 import { useSettings } from '../lib/settings'
 import { useWakeLock } from '../lib/useWakeLock'
@@ -30,6 +30,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
   const dayName = day?.name
   const planId = session.planId ?? day?.planId
   const [picking, setPicking] = useState(false)
+  const [swapping, setSwapping] = useState<Exercise | null>(null)
   const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
   const { keepAwake } = useSettings()
   useWakeLock(keepAwake)
@@ -48,6 +49,23 @@ export default function SessionView({ session, onFinished }: { session: Session;
     await finishSession(session.id)
     void requestSync()
     if (sets.length > 0) onFinished(session.id)
+  }
+
+  // Auch Sätze zeigen, deren Übung nicht mehr in der Liste steht (z. B. „Rückgängig“ nach einem Tausch)
+  const exerciseIds = [...new Set([...session.exerciseIds, ...sets.map((s) => s.exerciseId)])]
+
+  async function swap(old: Exercise, newId: string) {
+    setSwapping(null)
+    const undo = await swapExerciseInSession(session.id, old.id, newId)
+    if (!undo) return
+    const name = (await db.exercises.get(newId))?.name ?? 'neue Übung'
+    showToast(`${old.name} gegen ${name} getauscht`, {
+      label: 'Rückgängig',
+      run: () =>
+        void undoSwap(undo).then((ok) => {
+          if (!ok) showToast('Der Tausch lässt sich nicht mehr zurücknehmen, weil sich das Training seitdem geändert hat.')
+        }),
+    })
   }
 
   return (
@@ -77,11 +95,11 @@ export default function SessionView({ session, onFinished }: { session: Session;
         />
       )}
 
-      {session.exerciseIds.length === 0 && (
+      {exerciseIds.length === 0 && (
         <p className="muted">Füge deine erste Übung hinzu. Die Werte vom letzten Mal werden automatisch vorgeschlagen.</p>
       )}
 
-      {session.exerciseIds.map((id) => (
+      {exerciseIds.map((id) => (
         <ExerciseCard
           key={id}
           sessionId={session.id}
@@ -90,6 +108,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           target={targets?.find((t) => t.exerciseId === id)}
           deload={session.deload === 1}
           planId={planId}
+          onSwap={setSwapping}
           onHoldStart={() => setRest(null)}
           onSetSaved={(seconds) => {
             unlockAudio()
@@ -105,12 +124,22 @@ export default function SessionView({ session, onFinished }: { session: Session;
 
       {picking && (
         <ExercisePicker
-          exclude={session.exerciseIds}
+          exclude={exerciseIds}
           onClose={() => setPicking(false)}
           onPick={async (id) => {
             await addExerciseToSession(session.id, id)
             setPicking(false)
           }}
+        />
+      )}
+
+      {swapping && (
+        <ExercisePicker
+          title={`Ersatz für ${swapping.name}`}
+          initialGroup={swapping.muscleGroup}
+          exclude={exerciseIds}
+          onClose={() => setSwapping(null)}
+          onPick={(id) => void swap(swapping, id)}
         />
       )}
     </section>
