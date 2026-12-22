@@ -593,3 +593,4 @@ article > .card-head > h3 { flex: 1; min-width: 0; }
   .coach-sheet { inset: 0 0 0 auto; width: 30rem; max-height: none; transform: none; border-radius: 0; border: 0; border-left: 1px solid var(--line); }
 }
 .plan-title h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proposal-all { display: flex; justify-content: flex-end; margin-top: 0.5rem; }

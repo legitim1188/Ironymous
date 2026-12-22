@@ -226,5 +226,12 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
     )
     lines.push(`- ${ex.name} [${ex.muscleGroup}, ${ex.equipment}]: ${parts.join(' | ')} → ${sug.text}`)
   }
+  // Katalog, damit der Coach neue Übungen mit vorhandenen Namen vorschlägt
+  const byGroup = new Map<string, string[]>()
+  for (const ex of exById.values()) byGroup.set(ex.muscleGroup, [...(byGroup.get(ex.muscleGroup) ?? []), ex.name])
+  if (byGroup.size > 0) {
+    lines.push('', 'Übungskatalog (für neue Übungen diese Namen verwenden):')
+    for (const [group, names] of byGroup) lines.push(`- ${group}: ${names.sort((a, b) => a.localeCompare(b, 'de')).join(', ')}`)
+  }
   return lines.join('\n')
 }

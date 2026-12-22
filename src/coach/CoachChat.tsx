@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { loadConfig } from '../sync/sync'
-import { applyCoachProposal, sendToCoach, useCoach, type CoachTopic } from './store'
+import { applyAllCoachProposals, applyCoachProposal, sendToCoach, useCoach, type CoachTopic } from './store'
 
 const fmt = (n: number) => n.toLocaleString('de-DE')
 
@@ -75,6 +75,13 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                   )}
                 </div>
               ))}
+              {(m.proposals?.filter((p) => !p.applied).length ?? 0) > 1 && (
+                <div className="proposal-all">
+                  <button className="secondary" onClick={() => void applyAllCoachProposals(i)}>
+                    Alle {m.proposals!.filter((p) => !p.applied).length} übernehmen
+                  </button>
+                </div>
+              )}
             </div>
           )
         })}

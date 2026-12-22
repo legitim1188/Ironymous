@@ -100,8 +100,8 @@ export async function applyCoachProposal(msgIndex: number, propIndex: number, p:
     else
       set({
         error: planId
-          ? `„${p.exercise}“ steht nicht in diesem Plan. Füge die Übung zuerst dem Plan hinzu.`
-          : `„${p.exercise}“ steht in keinem aktiven Plan. Lege die Übung unter „Pläne“ an.`,
+          ? `„${p.exercise}“ konnte nicht übernommen werden: Der Plan existiert nicht mehr.`
+          : `„${p.exercise}“ steht in keinem aktiven Plan, und es ist nicht genau ein Plan aktiv. Öffne unter „Pläne“ den passenden Plan und frag den Coach dort, dann kann er Übungen direkt anlegen.`,
       })
     return res
   }
@@ -116,4 +116,17 @@ export async function applyCoachProposal(msgIndex: number, propIndex: number, p:
     ),
   })
   return res
+}
+
+/** Übernimmt alle offenen Vorschläge einer Antwort nacheinander (z. B. ein ganzes Wochenprogramm). */
+export async function applyAllCoachProposals(msgIndex: number) {
+  const proposals = state.messages[msgIndex]?.proposals ?? []
+  let open = 0
+  for (let j = 0; j < proposals.length; j++) {
+    const p = state.messages[msgIndex]?.proposals?.[j]
+    if (!p || p.applied || state.choices[`${msgIndex}-${j}`]) continue
+    const res = await applyCoachProposal(msgIndex, j, p)
+    if (!res.applied) open++
+  }
+  if (open > 0 && !state.error) set({ error: `${open} ${open === 1 ? 'Vorschlag braucht' : 'Vorschläge brauchen'} noch deine Auswahl.` })
 }

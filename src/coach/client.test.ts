@@ -23,9 +23,11 @@ describe('Coach-Vorschläge übernehmen', () => {
     const res = await applyProposal(proposal, undefined, db)
     expect(res.applied?.planExerciseId).toBe(pe.id)
     expect(await db.planExercises.get(pe.id)).toMatchObject({ sets: 4, repMin: 6, repMax: 8, targetWeightKg: 62.5 })
-    const none = await applyProposal({ ...proposal, exercise: 'Gibt es nicht' }, undefined, db)
-    expect(none.applied).toBeNull()
-    expect(none.choices).toHaveLength(0)
+    // Neue Übung (nicht im Katalog): wird als eigene Übung am einzigen Tag angelegt
+    const fresh = await applyProposal({ ...proposal, exercise: 'Landmine Press', muscleGroup: 'Schultern', equipment: 'Langhantel' }, undefined, db)
+    expect(fresh.applied?.label).toBe('Ganzkörper · A (neu)')
+    const ex = (await db.exercises.toArray()).find((e) => e.name === 'Landmine Press')
+    expect(ex).toMatchObject({ muscleGroup: 'Schultern', equipment: 'Langhantel', custom: 1 })
   })
 
   it('ändert bei mehreren Stellen nichts ohne Auswahl, dann nur die gewählte', async () => {
@@ -97,5 +99,46 @@ describe('Coach im Kontext', () => {
     expect(pctx).toContain('Plan „PPL“')
     expect(pctx).toContain('Push: Bankdrücken 3 × 6–8 Wdh.')
     expect(pctx).not.toContain(plan.id)
+  })
+})
+
+describe('Wochenprogramm vom Coach übernehmen', () => {
+  it('legt Tage und Übungen in einem leeren Plan an', async () => {
+    const db = await setup()
+    const plan = await createPlan('Neu', db)
+    const program = [
+      { ...proposal, exercise: 'Bankdrücken', day: 'Push' },
+      { ...proposal, exercise: 'kniebeuge', day: 'Beine', sets: 5, repMin: 5, repMax: 5, targetWeightKg: 0 },
+      { ...proposal, exercise: 'Schrägbankdrücken', day: 'push' },
+    ]
+    for (const p of program) expect((await applyProposal(p, undefined, db, plan.id)).applied).not.toBeNull()
+    const days = (await db.planDays.toArray()).filter((d) => d.planId === plan.id).sort((a, b) => a.order - b.order)
+    expect(days.map((d) => d.name)).toEqual(['Push', 'Beine'])
+    const pes = await db.planExercises.toArray()
+    expect(pes.filter((pe) => pe.planDayId === days[0].id)).toHaveLength(2)
+    expect(pes.find((pe) => pe.planDayId === days[1].id)).toMatchObject({ sets: 5, repMin: 5, repMax: 5 })
+    // Katalogübung wiederverwendet, keine Kopie angelegt
+    expect((await db.exercises.toArray()).filter((e) => e.name.toLowerCase() === 'kniebeuge')).toHaveLength(1)
+  })
+
+  it('fragt bei mehreren Tagen ohne Angabe nach dem Tag', async () => {
+    const db = await setup()
+    const plan = await createPlan('PPL', db)
+    await addPlanDay(plan.id, 'Push', db)
+    const pull = await addPlanDay(plan.id, 'Pull', db)
+    const res = await applyProposal({ ...proposal, exercise: 'Latzug' }, undefined, db, plan.id)
+    expect(res.applied).toBeNull()
+    expect(res.choices.map((c) => c.label)).toEqual(['PPL · Push (neu)', 'PPL · Pull (neu)'])
+    const chosen = await applyProposal({ ...proposal, exercise: 'Latzug' }, res.choices[1].planExerciseId, db, plan.id)
+    expect(chosen.applied?.label).toBe('PPL · Pull (neu)')
+    expect((await db.planExercises.toArray()).filter((pe) => pe.planDayId === pull.id)).toHaveLength(1)
+  })
+
+  it('legt ohne Plan-Bezug nichts an, wenn mehrere Pläne aktiv sind', async () => {
+    const db = await setup()
+    await createPlan('A', db)
+    await createPlan('B', db)
+    expect((await applyProposal({ ...proposal, day: 'Push' }, undefined, db)).applied).toBeNull()
+    expect(await db.planDays.count()).toBe(0)
   })
 })

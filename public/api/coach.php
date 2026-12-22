@@ -10,7 +10,7 @@
  * Anfrage (POST, JSON):
  *   { "id": "<64 hex>", "token": "<64 hex>", "summary": "...", "messages": [{ "role": "user"|"assistant", "content": "..." }] }
  * Antwort:
- *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason", "day" }], "budget": { "usedUsd", "limitUsd" } }
+ *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason", "day", "muscleGroup", "equipment" }], "budget": { "usedUsd", "limitUsd" } }
  */
 
 declare(strict_types=1);
@@ -101,10 +101,12 @@ Du bekommst eine anonyme Zusammenfassung der letzten Trainings (Übungen, Sätze
 Grundsätze: doppelte Progression (erst Wiederholungen bis zum oberen Ende, dann Gewicht erhöhen), sinnvolle Steigerungen (Grundübungen 2,5 kg, Isolationsübungen 1–2 kg),
 Deload um etwa 10 % nach mehreren Stagnationen, ausgewogenes Volumen pro Muskelgruppe. Gib keine medizinischen Diagnosen; bei Schmerzen rate zu ärztlicher Abklärung.
 Beachte das Ziel des Plans (Kraft, Muskelaufbau, Allgemein), die Woche im Trainingsblock und die Deload-Woche. Deload-Trainings sind im Verlauf markiert und zählen nicht als Stagnation.
-Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung.
+Wenn du konkrete Änderungen an Übungen im Plan empfiehlst, trage sie zusätzlich in "proposals" ein und verwende dabei exakt den Übungsnamen aus der Zusammenfassung oder aus dem Übungskatalog.
+Ein Vorschlag kann eine Übung im Plan ändern oder eine neue Übung hinzufügen; schlägst du ein ganzes Programm vor, trage jede Übung jedes Tages als eigenen Vorschlag ein.
+Neue Übungen nimm möglichst aus dem Übungskatalog. Gibt es sie dort nicht, wähle einen kurzen deutschen Namen; "muscleGroup" und "equipment" beschreiben die Übung (Pflicht, auch bei bekannten Übungen).
 Beginnt eine Frage mit "[Kontext: …]", kommt sie direkt aus dem laufenden Training oder aus einem geöffneten Plan; beziehe dich darauf.
 Während eines Trainings antworte besonders kurz (2–4 Sätze). Bei einer Frage zu einem Plan beziehen sich Vorschläge nur auf Übungen dieses Plans.
-Trage in "day" exakt den Namen des Trainingstags ein, für den die Änderung gilt (leer, wenn die Übung nur an einem Tag vorkommt).
+Trage in "day" exakt den Namen des Trainingstags ein, für den die Änderung gilt. Bei einem neuen Tag wähle einen kurzen Namen (z. B. "Push", "Oberkörper A"); der Tag wird dann angelegt. Leer nur, wenn der Plan genau einen Tag hat oder die Übung nur an einem Tag vorkommt.
 Ohne konkrete Planänderung bleibt "proposals" leer. Das Feld "reply" ist deine Antwort an den Nutzer (Markdown erlaubt).
 TXT;
 
@@ -124,8 +126,10 @@ $schema = [
                     'targetWeightKg' => ['type' => 'number'],
                     'reason' => ['type' => 'string'],
                     'day' => ['type' => 'string'],
+                    'muscleGroup' => ['type' => 'string', 'enum' => ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']],
+                    'equipment' => ['type' => 'string', 'enum' => ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']],
                 ],
-                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason', 'day'],
+                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason', 'day', 'muscleGroup', 'equipment'],
                 'additionalProperties' => false,
             ],
         ],
