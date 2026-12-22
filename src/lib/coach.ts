@@ -1,4 +1,5 @@
 import { blockWeek, describeTarget } from './plan'
+import { compactSet, formatSeconds, isTimed, secondsRange } from './timed'
 import type { Equipment, Exercise, ExerciseTarget, MuscleGroup, Plan, PlanDay, PlanExercise, Session, SetEntry } from '../db/types'
 
 /**
@@ -14,10 +15,12 @@ export interface Suggestion {
   kind: SuggestionKind
   weightKg: number
   reps: number
+  /** Nur bei Übungen auf Zeit: Haltezeit statt Wiederholungen */
+  seconds?: number
   text: string
 }
 
-export type Target = Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'targetWeightKg' | 'scheme' | 'rirTarget'>
+export type Target = Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'targetWeightKg' | 'scheme' | 'rirTarget' | 'secMin' | 'secMax'>
 
 const ISOLATION: MuscleGroup[] = ['Bizeps', 'Trizeps', 'Waden', 'Bauch']
 
@@ -38,6 +41,46 @@ function topWeight(sets: SetEntry[]): number {
   return sets.reduce((m, s) => Math.max(m, s.weightKg), 0)
 }
 
+/** Schritt, um den die Haltezeit steigt */
+const SECONDS_STEP = 5
+
+/**
+ * Übungen auf Zeit: erst die Haltezeit bis zum oberen Ende der Spanne steigern, dann das Gewicht.
+ * Ohne Zusatzgewicht geht es danach mit längerer Zeit weiter.
+ */
+function suggestTimed(
+  history: SetEntry[][],
+  target: Target | undefined,
+  exercise: Pick<Exercise, 'equipment' | 'muscleGroup'>,
+  opts: { deload?: boolean },
+): Suggestion {
+  const { min, max } = secondsRange(target)
+  const last = history.map((g) => g.filter((s) => !s.warmup && (s.seconds ?? 0) > 0)).filter((g) => g.length > 0).at(-1)
+  const make = (kind: SuggestionKind, weightKg: number, seconds: number, note: string): Suggestion => ({
+    kind,
+    weightKg,
+    reps: 0,
+    seconds,
+    text: `${weightKg > 0 ? `${fmt(weightKg)} kg × ` : ''}${formatSeconds(seconds)}${note}`,
+  })
+  if (!last) return make('start', target?.targetWeightKg ?? 0, min, ' zum Start, sauber halten')
+
+  const top = topWeight(last)
+  if (opts.deload) return make('deload', top, min, ': Deload-Woche, weniger Sätze und locker bleiben')
+
+  const atTop = last.filter((s) => s.weightKg === top)
+  const held = Math.min(...atTop.map((s) => s.seconds!))
+  if (held >= max && atTop.length >= (target?.sets ?? atTop.length)) {
+    if (top > 0) {
+      const w = top + (increment(exercise.equipment, exercise.muscleGroup) || 2.5)
+      return make('steigern', w, min, `: alle Sätze mit ${formatSeconds(max)} geschafft`)
+    }
+    return make('steigern', 0, held + SECONDS_STEP, ': Ziel geschafft, länger halten oder Zusatzgewicht nehmen')
+  }
+  if (held >= max) return make('halten', top, max, ' in jedem geplanten Satz')
+  return make('wiederholungen', top, Math.min(max, held + SECONDS_STEP), ' in jedem Satz: etwas länger als letztes Mal')
+}
+
 /**
  * Vorschlag für das nächste Training einer Übung.
  * @param history Arbeitssätze der letzten Trainings, älteste zuerst (ein Array pro Training)
@@ -45,9 +88,10 @@ function topWeight(sets: SetEntry[]): number {
 export function suggestNext(
   history: SetEntry[][],
   target?: Target,
-  exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'>,
+  exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'> & Partial<Pick<Exercise, 'id' | 'timed'>>,
   opts: { deload?: boolean } = {},
 ): Suggestion {
+  if (exercise && isTimed({ id: exercise.id ?? '', timed: exercise.timed })) return suggestTimed(history, target, exercise, opts)
   const repMin = target?.repMin ?? 8
   const repMax = target?.repMax ?? 12
   const sessions = history.map(working).filter((s) => s.length > 0)
@@ -189,8 +233,8 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
         .filter((pe) => pe.planDayId === d.id)
         .sort((a, b) => a.order - b.order)
         .map((pe) => {
-          const name = exById.get(pe.exerciseId)?.name ?? '?'
-          return `${name} ${describeTarget(pe)}`
+          const ex = exById.get(pe.exerciseId)
+          return `${ex?.name ?? '?'} ${describeTarget(pe, isTimed(ex))}`
         })
       lines.push(`- ${d.name}: ${items.join('; ') || '(leer)'}`)
     }
@@ -205,7 +249,7 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, 30)
 
-  if (ordered.length > 0) lines.push('', 'Verlauf (Gewicht×Wdh., RIR in Klammern), Regel-Coach-Vorschlag:')
+  if (ordered.length > 0) lines.push('', 'Verlauf (Gewicht×Wdh., RIR in Klammern; Übungen auf Zeit in Sekunden), Regel-Coach-Vorschlag:')
   for (const [exerciseId, exSets] of ordered) {
     const ex = exById.get(exerciseId)
     if (!ex) continue
@@ -214,7 +258,7 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
       const date = day(sessionStart.get(g[0].sessionId) ?? g[0].createdAt)
       const setsText = g
         .sort((a, b) => a.setNumber - b.setNumber)
-        .map((s) => `${fmt(s.weightKg)}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`)
+        .map(compactSet)
         .join(', ')
       return `${date}${deloadIds.has(g[0].sessionId) ? ' (Deload)' : ''}: ${setsText}`
     })
@@ -224,7 +268,7 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
       pe,
       ex,
     )
-    lines.push(`- ${ex.name} [${ex.muscleGroup}, ${ex.equipment}]: ${parts.join(' | ')} → ${sug.text}`)
+    lines.push(`- ${ex.name} [${ex.muscleGroup}, ${ex.equipment}${isTimed(ex) ? ', auf Zeit' : ''}]: ${parts.join(' | ')} → ${sug.text}`)
   }
   // Katalog, damit der Coach neue Übungen mit vorhandenen Namen vorschlägt
   const byGroup = new Map<string, string[]>()
@@ -233,5 +277,7 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
     lines.push('', 'Übungskatalog (für neue Übungen diese Namen verwenden):')
     for (const [group, names] of byGroup) lines.push(`- ${group}: ${names.sort((a, b) => a.localeCompare(b, 'de')).join(', ')}`)
   }
+  const timed = [...exById.values()].filter(isTimed).map((e) => e.name)
+  if (timed.length > 0) lines.push(`Davon auf Zeit (Sekunden statt Wdh.): ${timed.join(', ')}`)
   return lines.join('\n')
 }

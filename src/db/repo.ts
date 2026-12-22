@@ -62,10 +62,11 @@ export async function getSessionSets(sessionId: string, db: IronymousDB = defaul
 }
 
 export async function addSet(
-  input: { sessionId: string; exerciseId: string; weightKg: number; reps: number; rir?: number; warmup?: boolean },
+  input: { sessionId: string; exerciseId: string; weightKg: number; reps: number; seconds?: number; rir?: number; warmup?: boolean },
   db: IronymousDB = defaultDb,
 ): Promise<SetEntry> {
-  if (!(input.reps > 0) || !(input.weightKg >= 0)) throw new Error('Ungültiger Satz')
+  const timed = input.seconds !== undefined
+  if (!((timed ? input.seconds! : input.reps) > 0) || !(input.weightKg >= 0)) throw new Error('Ungültiger Satz')
   const existing = (await getSessionSets(input.sessionId, db)).filter((s) => s.exerciseId === input.exerciseId)
   const entry: SetEntry = {
     id: newId(),
@@ -73,7 +74,8 @@ export async function addSet(
     exerciseId: input.exerciseId,
     setNumber: existing.length + 1,
     weightKg: input.weightKg,
-    reps: input.reps,
+    reps: timed ? 0 : input.reps,
+    ...(timed ? { seconds: input.seconds } : {}),
     rir: input.rir,
     warmup: input.warmup ? 1 : 0,
     createdAt: now(),
@@ -207,7 +209,7 @@ export async function addPlanExercise(
 export async function updatePlanExercise(
   id: string,
   changes: Partial<
-    Pick<PlanExercise, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'targetWeightKg' | 'scheme' | 'backoffPercent' | 'rirTarget'>
+    Pick<PlanExercise, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'targetWeightKg' | 'scheme' | 'backoffPercent' | 'rirTarget' | 'secMin' | 'secMax'>
   >,
   db: IronymousDB = defaultDb,
 ) {
@@ -222,10 +224,11 @@ export async function deletePlanExercise(id: string, db: IronymousDB = defaultDb
 
 export async function updateSet(
   setId: string,
-  changes: Partial<Pick<SetEntry, 'weightKg' | 'reps' | 'rir'>>,
+  changes: Partial<Pick<SetEntry, 'weightKg' | 'reps' | 'seconds' | 'rir'>>,
   db: IronymousDB = defaultDb,
 ) {
   if (changes.reps !== undefined && !(changes.reps > 0)) throw new Error('Ungültige Wiederholungen')
+  if (changes.seconds !== undefined && !(changes.seconds > 0)) throw new Error('Ungültige Zeit')
   if (changes.weightKg !== undefined && !(changes.weightKg >= 0)) throw new Error('Ungültiges Gewicht')
   await db.sets.update(setId, { ...changes, updatedAt: now() })
 }

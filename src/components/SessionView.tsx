@@ -90,6 +90,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           target={targets?.find((t) => t.exerciseId === id)}
           deload={session.deload === 1}
           planId={planId}
+          onHoldStart={() => setRest(null)}
           onSetSaved={(seconds) => {
             unlockAudio()
             setRest({ startedAt: Date.now(), seconds })

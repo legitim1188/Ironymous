@@ -594,3 +594,16 @@ article > .card-head > h3 { flex: 1; min-width: 0; }
 }
 .plan-title h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proposal-all { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+
+/* ---------- Übungen auf Zeit ---------- */
+.hold {
+  display: flex; flex-direction: column; align-items: center; gap: 0.25rem; margin-top: 0.9rem; padding: 1rem;
+  background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: var(--radius);
+}
+.hold.reached { border-color: var(--accent); background: var(--accent-soft); }
+.hold-time { font-size: 3.5rem; line-height: 1.1; font-weight: 750; font-variant-numeric: tabular-nums; }
+.mode-toggle, .mode-toggle:hover:not(:disabled) {
+  flex: none; min-width: 3.6rem; min-height: 36px; padding: 0.2rem 0.6rem; font-size: 0.85rem;
+  background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-strong);
+}
+.mode-toggle.timed, .mode-toggle.timed:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }

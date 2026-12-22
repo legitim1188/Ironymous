@@ -5,10 +5,11 @@ import { deleteSession, deleteSet, restoreSet, updateSet } from '../db/repo'
 import { confirmDialog, showToast } from '../ui/overlay'
 import { EmptyState, Skeleton } from '../ui/Skeleton'
 import { Link } from 'react-router-dom'
-import type { Session, SetEntry } from '../db/types'
+import type { Exercise, Session, SetEntry } from '../db/types'
 import { volume } from '../lib/progress'
 import Icon from '../components/Icon'
 import { describeTarget } from '../lib/plan'
+import { isTimed } from '../lib/timed'
 
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -18,8 +19,8 @@ export default function HistoryPage() {
     const sessions = (await db.sessions.orderBy('startedAt').reverse().toArray()).filter((s) => !s.deleted && s.endedAt)
     const sets = (await db.sets.toArray()).filter((s) => !s.deleted)
     const days = new Map((await db.planDays.toArray()).map((d) => [d.id, d.name]))
-    const names = new Map((await db.exercises.toArray()).map((e) => [e.id, e.name]))
-    return { sessions, sets, days, names }
+    const exercises = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
+    return { sessions, sets, days, exercises }
   })
   const [open, setOpen] = useState<string | null>(null)
   if (!data) return <Skeleton rows={5} />
@@ -55,7 +56,7 @@ export default function HistoryPage() {
               </span>
               <Icon name="chevron" size={20} />
             </button>
-            {open === s.id && <SessionDetail session={s} sets={sets} names={data.names} />}
+            {open === s.id && <SessionDetail session={s} sets={sets} exercises={data.exercises} />}
           </article>
         )
       })}
@@ -63,7 +64,7 @@ export default function HistoryPage() {
   )
 }
 
-function SessionDetail({ session, sets, names }: { session: Session; sets: SetEntry[]; names: Map<string, string> }) {
+function SessionDetail({ session, sets, exercises }: { session: Session; sets: SetEntry[]; exercises: Map<string, Exercise> }) {
   const order = [...new Set([...session.exerciseIds, ...sets.map((s) => s.exerciseId)])].filter((id) =>
     sets.some((s) => s.exerciseId === id),
   )
@@ -71,10 +72,10 @@ function SessionDetail({ session, sets, names }: { session: Session; sets: SetEn
     <div className="detail">
       {order.map((exId) => (
         <div key={exId}>
-          <h4>{names.get(exId) ?? 'Unbekannte Übung'}</h4>
+          <h4>{exercises.get(exId)?.name ?? 'Unbekannte Übung'}</h4>
           {(() => {
             const t = session.targets?.find((x) => x.exerciseId === exId)
-            return t ? <p className="muted small target-line">Soll: {describeTarget(t)}</p> : null
+            return t ? <p className="muted small target-line">Soll: {describeTarget(t, isTimed(exercises.get(exId)))}</p> : null
           })()}
           <table className="table compact">
             <tbody>
@@ -108,12 +109,14 @@ function SessionDetail({ session, sets, names }: { session: Session; sets: SetEn
 
 function SetRow({ set, index }: { set: SetEntry; index: number }) {
   const [weight, setWeight] = useState(String(set.weightKg).replace('.', ','))
-  const [reps, setReps] = useState(String(set.reps))
+  const timed = set.seconds !== undefined
+  const amount = set.seconds ?? set.reps
+  const [value, setValue] = useState(String(amount))
   const save = () => {
     const w = parseFloat(weight.replace(',', '.'))
-    const r = parseInt(reps, 10)
-    if (Number.isFinite(w) && w >= 0 && r > 0 && (w !== set.weightKg || r !== set.reps)) {
-      void updateSet(set.id, { weightKg: w, reps: r })
+    const r = parseInt(value, 10)
+    if (Number.isFinite(w) && w >= 0 && r > 0 && (w !== set.weightKg || r !== amount)) {
+      void updateSet(set.id, { weightKg: w, ...(timed ? { seconds: r } : { reps: r }) })
     }
   }
   return (
@@ -123,7 +126,8 @@ function SetRow({ set, index }: { set: SetEntry; index: number }) {
         <input aria-label="Gewicht in kg" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} onBlur={save} /> kg
       </td>
       <td>
-        × <input aria-label="Wiederholungen" inputMode="numeric" value={reps} onChange={(e) => setReps(e.target.value)} onBlur={save} />
+        × <input aria-label={timed ? 'Zeit in Sekunden' : 'Wiederholungen'} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} onBlur={save} />
+        {timed && ' s'}
       </td>
       <td className="muted">{set.rir !== undefined ? `RIR ${set.rir}` : ''}</td>
       <td>

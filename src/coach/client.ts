@@ -3,6 +3,7 @@ import { addPlanDay, addPlanExercise, getPlanDays, updatePlanExercise } from '..
 import { newId } from '../db/db'
 import type { Equipment, MuscleGroup, PlanExercise } from '../db/types'
 import { buildSummary } from '../lib/coach'
+import { isTimed } from '../lib/timed'
 import { deriveVault } from '../sync/crypto'
 import { loadConfig } from '../sync/sync'
 
@@ -14,6 +15,9 @@ export interface Proposal {
   sets: number
   repMin: number
   repMax: number
+  /** Übungen auf Zeit: Haltezeit in Sekunden, sonst 0 oder leer */
+  secMin?: number
+  secMax?: number
   targetWeightKg: number
   reason: string
   /** Name des Trainingstags, für den der Vorschlag gilt (kann leer sein) */
@@ -147,12 +151,23 @@ const EQUIPMENT: Equipment[] = ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzu
 const NEW = 'neu:'
 const lower = (s?: string) => (s ?? '').trim().toLocaleLowerCase('de')
 
-/** Werte eines Vorschlags, auf sinnvolle Grenzen gebracht. */
-function values(p: Proposal) {
+const MAX_SECONDS = 900
+
+/**
+ * Werte eines Vorschlags, auf sinnvolle Grenzen gebracht. Ob Zeit oder Wiederholungen gelten,
+ * entscheidet die Übung; passt die Angabe nicht dazu, bleibt die Spanne im Plan, wie sie ist.
+ */
+function values(p: Proposal, timed: boolean) {
   const sets = Math.min(10, Math.max(1, Math.round(p.sets)))
+  const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
+  if (timed) {
+    if (!p.secMax || p.secMax <= 0) return { sets, targetWeightKg }
+    const secMin = Math.min(MAX_SECONDS, Math.max(5, Math.round(p.secMin || p.secMax)))
+    return { sets, secMin, secMax: Math.min(MAX_SECONDS, Math.max(secMin, Math.round(p.secMax))), targetWeightKg }
+  }
+  if (!(p.repMax > 0)) return { sets, targetWeightKg }
   const repMin = Math.min(50, Math.max(1, Math.round(p.repMin)))
   const repMax = Math.min(50, Math.max(repMin, Math.round(p.repMax)))
-  const targetWeightKg = p.targetWeightKg > 0 ? Math.round(p.targetWeightKg * 4) / 4 : undefined
   return { sets, repMin, repMax, targetWeightKg }
 }
 
@@ -185,6 +200,7 @@ async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
     muscleGroup: MUSCLES.find((m) => m === p.muscleGroup) ?? 'Brust',
     equipment: EQUIPMENT.find((e) => e === p.equipment) ?? 'Sonstiges',
     custom: 1,
+    ...(p.secMax && p.secMax > 0 ? { timed: 1 as const } : {}),
     deleted: 0,
     updatedAt: Date.now(),
   })
@@ -193,9 +209,9 @@ async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
 
 /** Legt die Übung am Tag an (Werte aus dem Vorschlag). */
 async function addToDay(p: Proposal, planDayId: string, db: IronymousDB): Promise<PlanExercise> {
-  const v = values(p)
   const exerciseId = await catalogExercise(p, db)
-  const pe = await addPlanExercise({ planDayId, exerciseId, sets: v.sets, repMin: v.repMin, repMax: v.repMax }, db)
+  const v = values(p, isTimed(await db.exercises.get(exerciseId)))
+  const pe = await addPlanExercise({ planDayId, exerciseId, sets: v.sets }, db)
   await updatePlanExercise(pe.id, v, db)
   return pe
 }
@@ -230,6 +246,8 @@ export async function applyProposal(
     const pe = await addToDay(p, target.planExerciseId.slice(NEW.length), db)
     return { applied: { planExerciseId: pe.id, label: target.label }, choices }
   }
-  await updatePlanExercise(target.planExerciseId, values(p), db)
+  const pe = await db.planExercises.get(target.planExerciseId)
+  const exercise = pe && (await db.exercises.get(pe.exerciseId))
+  await updatePlanExercise(target.planExerciseId, values(p, isTimed(exercise)), db)
   return { applied: target, choices }
 }

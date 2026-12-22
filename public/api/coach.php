@@ -10,7 +10,7 @@
  * Anfrage (POST, JSON):
  *   { "id": "<64 hex>", "token": "<64 hex>", "summary": "...", "messages": [{ "role": "user"|"assistant", "content": "..." }] }
  * Antwort:
- *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "targetWeightKg", "reason", "day", "muscleGroup", "equipment" }], "budget": { "usedUsd", "limitUsd" } }
+ *   { "reply": "...", "proposals": [{ "exercise", "sets", "repMin", "repMax", "secMin", "secMax", "targetWeightKg", "reason", "day", "muscleGroup", "equipment" }], "budget": { "usedUsd", "limitUsd" } }
  */
 
 declare(strict_types=1);
@@ -107,6 +107,8 @@ Neue Übungen nimm möglichst aus dem Übungskatalog. Gibt es sie dort nicht, w�
 Beginnt eine Frage mit "[Kontext: …]", kommt sie direkt aus dem laufenden Training oder aus einem geöffneten Plan; beziehe dich darauf.
 Während eines Trainings antworte besonders kurz (2–4 Sätze). Bei einer Frage zu einem Plan beziehen sich Vorschläge nur auf Übungen dieses Plans.
 Trage in "day" exakt den Namen des Trainingstags ein, für den die Änderung gilt. Bei einem neuen Tag wähle einen kurzen Namen (z. B. "Push", "Oberkörper A"); der Tag wird dann angelegt. Leer nur, wenn der Plan genau einen Tag hat oder die Übung nur an einem Tag vorkommt.
+Übungen auf Zeit (z. B. Plank, in den Daten mit "auf Zeit" oder Sekunden wie "45s") haben Haltezeiten statt Wiederholungen: setze dort "secMin" und "secMax" in Sekunden und "repMin" und "repMax" auf 0. Steigere erst die Zeit, dann Zusatzgewicht oder eine schwerere Variante.
+Bei allen anderen Übungen sind "secMin" und "secMax" 0. Ob eine vorhandene Übung auf Zeit läuft, steht in den Daten; ändere das nicht.
 Ohne konkrete Planänderung bleibt "proposals" leer. Das Feld "reply" ist deine Antwort an den Nutzer (Markdown erlaubt).
 TXT;
 
@@ -123,13 +125,15 @@ $schema = [
                     'sets' => ['type' => 'integer'],
                     'repMin' => ['type' => 'integer'],
                     'repMax' => ['type' => 'integer'],
+                    'secMin' => ['type' => 'integer'],
+                    'secMax' => ['type' => 'integer'],
                     'targetWeightKg' => ['type' => 'number'],
                     'reason' => ['type' => 'string'],
                     'day' => ['type' => 'string'],
                     'muscleGroup' => ['type' => 'string', 'enum' => ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Waden', 'Bauch']],
                     'equipment' => ['type' => 'string', 'enum' => ['Langhantel', 'Kurzhantel', 'Maschine', 'Kabelzug', 'Körpergewicht', 'Sonstiges']],
                 ],
-                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'targetWeightKg', 'reason', 'day', 'muscleGroup', 'equipment'],
+                'required' => ['exercise', 'sets', 'repMin', 'repMax', 'secMin', 'secMax', 'targetWeightKg', 'reason', 'day', 'muscleGroup', 'equipment'],
                 'additionalProperties' => false,
             ],
         ],

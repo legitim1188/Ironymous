@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { db } from '../db/db'
 import { exerciseHistory, muscleHeatmap, personalRecords, weeklySummary } from '../lib/stats'
 import { groupBySession, suggestNext } from '../lib/coach'
+import { formatSeconds, formatSet, isTimed } from '../lib/timed'
 import { useChartColors } from '../lib/useChartColors'
 import { EmptyState, Skeleton } from '../ui/Skeleton'
 
@@ -44,11 +45,12 @@ export default function DashboardPage() {
   }, [data, allRecords])
   const [picked, setPicked] = useState<string>('')
   const exerciseId = picked || allRecords[0]?.exercise.id || ''
+  const timed = isTimed(data?.exercises.find((e) => e.id === exerciseId))
   const history = useMemo(() => {
     if (!data || !exerciseId) return []
     const from = weeks[0]?.start ?? 0
-    return exerciseHistory(exerciseId, data.sessions, data.sets).filter((p) => p.date >= from)
-  }, [data, exerciseId, weeks])
+    return exerciseHistory(exerciseId, data.sessions, data.sets).filter((p) => p.date >= from && (p.seconds !== undefined) === timed)
+  }, [data, exerciseId, weeks, timed])
 
   if (!data) return <Skeleton rows={4} />
 
@@ -126,8 +128,14 @@ export default function DashboardPage() {
           </select>
         </div>
         <p className="muted small">
-          <span className="dot" style={{ background: c.accent }} /> Geschätztes 1RM (bester Satz je Training){'  '}
-          <span className="dot" style={{ background: c.second }} /> Schwerstes Gewicht
+          <span className="dot" style={{ background: c.accent }} />{' '}
+          {timed ? 'Längste Haltezeit je Training' : 'Geschätztes 1RM (bester Satz je Training)'}
+          {!timed && (
+            <>
+              {'  '}
+              <span className="dot" style={{ background: c.second }} /> Schwerstes Gewicht
+            </>
+          )}
         </p>
         {history.length < 2 ? (
           <p className="muted">Für eine Kurve braucht es mindestens zwei Trainings mit dieser Übung.</p>
@@ -136,14 +144,18 @@ export default function DashboardPage() {
             <LineChart data={history} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid stroke={c.grid} vertical={false} />
               <XAxis dataKey="date" tickFormatter={dateShort} stroke={c.axis} fontSize={12} />
-              <YAxis stroke={c.axis} fontSize={12} domain={['auto', 'auto']} unit=" kg" width={70} />
+              <YAxis stroke={c.axis} fontSize={12} domain={['auto', 'auto']} unit={timed ? ' s' : ' kg'} width={70} />
               <Tooltip
                 contentStyle={c.tooltip}
                 labelFormatter={(v) => dateShort(Number(v))}
-                formatter={(v, name) => [kg(Number(v)), name === 'e1rm' ? 'Geschätztes 1RM' : 'Schwerstes Gewicht']}
+                formatter={(v, name) =>
+                  name === 'seconds'
+                    ? [formatSeconds(Number(v)), 'Haltezeit']
+                    : [kg(Number(v)), name === 'e1rm' ? 'Geschätztes 1RM' : 'Schwerstes Gewicht']
+                }
               />
-              <Line type="monotone" dataKey="e1rm" stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="topWeight" stroke={c.second} strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey={timed ? 'seconds' : 'e1rm'} stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} />
+              {!timed && <Line type="monotone" dataKey="topWeight" stroke={c.second} strokeWidth={2} dot={{ r: 3 }} />}
             </LineChart>
           </ResponsiveContainer>
         )}
@@ -188,7 +200,7 @@ export default function DashboardPage() {
             ))}
           </select>
         </div>
-        <p className="muted small">Trend: bestes 1RM der letzten 4 Wochen gegenüber den 4 Wochen davor</p>
+        <p className="muted small">Trend: bestes 1RM (bei Übungen auf Zeit: längste Haltezeit) der letzten 4 Wochen gegenüber den 4 Wochen davor</p>
         <table className="table">
           <thead>
             <tr>
@@ -204,10 +216,8 @@ export default function DashboardPage() {
             {records.map((r) => (
               <tr key={r.exercise.id}>
                 <td>{r.exercise.name}</td>
-                <td>
-                  {kg(r.weightKg)} × {r.reps}
-                </td>
-                <td>{kg(r.e1rm)}</td>
+                <td>{formatSet(r)}</td>
+                <td>{r.seconds !== undefined ? '–' : kg(r.e1rm)}</td>
                 <td>{dateShort(r.date)}</td>
                 <td className={r.trendPct === undefined ? 'muted' : r.trendPct >= 0 ? 'up' : 'down'}>
                   {r.trendPct === undefined ? '–' : `${r.trendPct > 0 ? '+' : ''}${r.trendPct.toLocaleString('de-DE')} %`}

@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { summarizeSession } from '../lib/summary'
+import { formatSet } from '../lib/timed'
 import Icon from './Icon'
 
 const kg = (n: number) => `${n.toLocaleString('de-DE')} kg`
@@ -68,10 +69,8 @@ export default function SessionSummary({ sessionId, onClose }: { sessionId: stri
             {s.records.map((r) => (
               <li key={r.exerciseId}>
                 <span>{names.get(r.exerciseId)}</span>
-                <span className="muted small">
-                  {kg(r.weightKg)} × {r.reps}
-                </span>
-                <span className="up small">1RM {kg(r.e1rm)}</span>
+                <span className="muted small">{formatSet(r)}</span>
+                <span className="up small">{r.seconds !== undefined ? 'Längste Zeit' : `1RM ${kg(r.e1rm)}`}</span>
               </li>
             ))}
           </ul>

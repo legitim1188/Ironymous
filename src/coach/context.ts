@@ -1,6 +1,7 @@
 import { db as defaultDb, type IronymousDB } from '../db/db'
 import type { ExerciseTarget, Plan, SetEntry } from '../db/types'
 import { blockWeek, describeTarget } from '../lib/plan'
+import { compactSet, isTimed } from '../lib/timed'
 
 /**
  * Anonymer Kontext für Fragen, die aus dem Training oder aus einem Plan heraus gestellt werden.
@@ -10,10 +11,7 @@ import { blockWeek, describeTarget } from '../lib/plan'
 /** Der Server kürzt Nachrichten auf 4000 Zeichen; Kontext plus Frage müssen hineinpassen. */
 export const MAX_CONTEXT_CHARS = 2500
 
-const fmt = (n: number) => n.toLocaleString('de-DE')
 const clip = (text: string) => (text.length > MAX_CONTEXT_CHARS ? `${text.slice(0, MAX_CONTEXT_CHARS - 1)}…` : text)
-
-const target = (t: ExerciseTarget) => describeTarget(t)
 
 const planInfo = (plan: Plan) => {
   const block = blockWeek(plan)
@@ -24,7 +22,7 @@ const setsText = (sets: SetEntry[]) =>
   sets
     .filter((s) => !s.warmup)
     .sort((a, b) => a.setNumber - b.setNumber)
-    .map((s) => `${fmt(s.weightKg)}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`)
+    .map(compactSet)
     .join(', ')
 
 /** Laufendes Training: Tag, geplante Soll-Werte und die heute schon eingetragenen Sätze. */
@@ -45,7 +43,7 @@ export async function sessionContext(
       : [])
   const sets = (await db.sets.where('sessionId').equals(sessionId).toArray()).filter((s) => !s.deleted)
   const ids = [...new Set([...session.exerciseIds, ...targets.map((t) => t.exerciseId)])]
-  const names = new Map((await db.exercises.bulkGet(ids)).filter((e) => !!e).map((e) => [e.id, e.name]))
+  const exercises = new Map((await db.exercises.bulkGet(ids)).filter((e) => !!e).map((e) => [e.id, e]))
   const minutes = Math.max(0, Math.round((Date.now() - session.startedAt) / 60_000))
 
   const head = day
@@ -54,13 +52,13 @@ export async function sessionContext(
   const lines = ids.map((id) => {
     const t = targets.find((x) => x.exerciseId === id)
     const done = setsText(sets.filter((s) => s.exerciseId === id))
-    return `${names.get(id) ?? '?'}${t ? ` (Soll ${target(t)})` : ''}: ${done || 'noch kein Satz'}`
+    return `${exercises.get(id)?.name ?? '?'}${t ? ` (Soll ${describeTarget(t, isTimed(exercises.get(id)))})` : ''}: ${done || 'noch kein Satz'}`
   })
-  const focus = focusExerciseId ? names.get(focusExerciseId) : undefined
+  const focus = focusExerciseId ? exercises.get(focusExerciseId)?.name : undefined
   return clip(
     [
       head,
-      lines.length ? `Heute bisher (Gewicht×Wdh., RIR in Klammern): ${lines.join('; ')}.` : 'Noch keine Übung eingetragen.',
+      lines.length ? `Heute bisher (Gewicht×Wdh., RIR in Klammern, s = Sekunden): ${lines.join('; ')}.` : 'Noch keine Übung eingetragen.',
       focus ? `Meine Frage bezieht sich auf die Übung „${focus}“.` : '',
       'Antworte kurz, ich stehe im Gym.',
     ]
@@ -75,12 +73,12 @@ export async function planContext(planId: string, focusDayId?: string, db: Irony
   if (!plan) return ''
   const days = (await db.planDays.where('planId').equals(planId).toArray()).filter((d) => !d.deleted).sort((a, b) => a.order - b.order)
   const pes = (await db.planExercises.where('planDayId').anyOf(days.map((d) => d.id)).toArray()).filter((pe) => !pe.deleted)
-  const names = new Map((await db.exercises.toArray()).map((e) => [e.id, e.name]))
+  const exercises = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
   const dayLines = days.map((d) => {
     const items = pes
       .filter((pe) => pe.planDayId === d.id)
       .sort((a, b) => a.order - b.order)
-      .map((pe) => `${names.get(pe.exerciseId) ?? '?'} ${target(pe)}`)
+      .map((pe) => `${exercises.get(pe.exerciseId)?.name ?? '?'} ${describeTarget(pe, isTimed(exercises.get(pe.exerciseId)))}`)
     return `${d.name}: ${items.join('; ') || '(leer)'}`
   })
   const focus = focusDayId ? days.find((d) => d.id === focusDayId) : undefined
