@@ -18,27 +18,37 @@ export async function getActiveSession(db: IronymousDB = defaultDb): Promise<Ses
 /**
  * Startet ein Training. Mit `planDayId` werden die Sollwerte des Plantags als Kopie
  * ins Training übernommen (in einer Deload-Woche mit halben Sätzen).
+ *
+ * Läuft schon ein Training, wird es zurückgegeben. Ausnahme: Es hat noch keine Sätze und
+ * ein anderer Plantag ist gewählt. Dann wird das leere Training verworfen und der Plantag gestartet.
  */
 export async function startSession(planDayId?: string, db: IronymousDB = defaultDb): Promise<Session> {
-  const active = await getActiveSession(db)
-  if (active) return active
-  const session: Session = {
-    id: newId(),
-    startedAt: now(),
-    exerciseIds: [],
-    updatedAt: now(),
-    deleted: 0,
-  }
-  if (planDayId) {
-    const day = await db.planDays.get(planDayId)
-    const plan = day ? await db.plans.get(day.planId) : undefined
-    const deload = plan ? (blockWeek(plan, session.startedAt)?.deload ?? false) : false
-    const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
-    Object.assign(session, { planDayId, planId: day?.planId, targets, exerciseIds: targets.map((t) => t.exerciseId) })
-    if (deload) session.deload = 1
-  }
-  await db.sessions.add(session)
-  return session
+  // Als Transaktion, damit zwischen Prüfen und Verwerfen kein Satz dazukommt
+  return db.transaction('rw', [db.sessions, db.sets, db.plans, db.planDays, db.planExercises], async () => {
+    const active = await getActiveSession(db)
+    if (active) {
+      const keep = !planDayId || active.planDayId === planDayId || (await getSessionSets(active.id, db)).length > 0
+      if (keep) return active
+      await finishSession(active.id, db)
+    }
+    const session: Session = {
+      id: newId(),
+      startedAt: now(),
+      exerciseIds: [],
+      updatedAt: now(),
+      deleted: 0,
+    }
+    if (planDayId) {
+      const day = await db.planDays.get(planDayId)
+      const plan = day ? await db.plans.get(day.planId) : undefined
+      const deload = plan ? (blockWeek(plan, session.startedAt)?.deload ?? false) : false
+      const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
+      Object.assign(session, { planDayId, planId: day?.planId, targets, exerciseIds: targets.map((t) => t.exerciseId) })
+      if (deload) session.deload = 1
+    }
+    await db.sessions.add(session)
+    return session
+  })
 }
 
 export async function finishSession(sessionId: string, db: IronymousDB = defaultDb): Promise<void> {
