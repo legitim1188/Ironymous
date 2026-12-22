@@ -544,6 +544,7 @@ button.danger-solid, button.danger-solid:hover:not(:disabled) { background: var(
 .day .card-head h4 { flex: 1; }
 .plan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; width: 100%; }
 .plan-row-name { flex: 1 1 8rem; font-weight: 550; }
+.plan-row-name > .small { display: block; font-weight: 400; }
 .plan-row-fields { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.4rem; order: 3; flex: 1 1 100%; }
 .plan-row-fields input { width: 100% !important; }
 .plan-row > .icon-button { order: 2; }
