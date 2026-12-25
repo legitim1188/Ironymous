@@ -84,7 +84,7 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                   )}
                 </div>
               ))}
-              {(m.proposals?.some((p) => !p.applied) ?? false) &&
+              {(m.proposals?.length ?? 0) > 0 &&
                 (newPlan?.msg === i ? (
                   <form
                     className="proposal-all"
