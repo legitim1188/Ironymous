@@ -127,7 +127,8 @@ export async function applyAllCoachProposals(msgIndex: number, newPlan?: string)
   let open = 0
   for (let j = 0; j < proposals.length; j++) {
     const p = state.messages[msgIndex]?.proposals?.[j]
-    if (!p || p.applied || state.choices[`${msgIndex}-${j}`]) continue
+    // Für einen neuen Plan alle Vorschläge nehmen, auch schon anderswo übernommene
+    if (!p || (!newPlan?.trim() && (p.applied || state.choices[`${msgIndex}-${j}`]))) continue
     const res = await applyCoachProposal(msgIndex, j, newPlan?.trim() ? { ...p, plan: newPlan.trim() } : p)
     if (!res.applied) open++
   }
