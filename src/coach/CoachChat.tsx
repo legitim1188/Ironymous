@@ -15,6 +15,8 @@ const proposalRange = (p: Proposal) => (p.secMax && p.secMax > 0 ? `${range(p.se
 export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopic | null; quick: string[]; compact?: boolean }) {
   const { messages, busy, error, choices } = useCoach()
   const [input, setInput] = useState('')
+  // „Als neuen Plan anlegen“: für welche Antwort, mit welchem Namen
+  const [newPlan, setNewPlan] = useState<{ msg: number; name: string } | null>(null)
   const paired = loadConfig() !== null
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -57,7 +59,7 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                   <span className="proposal-text">
                     <span>
                       <strong>{p.exercise}</strong>
-                      {p.day && <> ({p.day})</>}:{' '}
+                      {(p.plan || p.day) && <> ({[p.plan?.trim() && `neuer Plan „${p.plan.trim()}“`, p.day].filter(Boolean).join(' · ')})</>}:{' '}
                       {p.scheme === '3-7'
                         ? `3/7-Methode, ${p.sets} ${p.sets === 1 ? 'Serie' : 'Serien'}`
                         : `${p.sets} × ${proposalRange(p)}`}
@@ -82,13 +84,45 @@ export default function CoachChat({ topic, quick, compact }: { topic?: CoachTopi
                   )}
                 </div>
               ))}
-              {(m.proposals?.filter((p) => !p.applied).length ?? 0) > 1 && (
-                <div className="proposal-all">
-                  <button className="secondary" onClick={() => void applyAllCoachProposals(i)}>
-                    Alle {m.proposals!.filter((p) => !p.applied).length} übernehmen
-                  </button>
-                </div>
-              )}
+              {(m.proposals?.some((p) => !p.applied) ?? false) &&
+                (newPlan?.msg === i ? (
+                  <form
+                    className="proposal-all"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (!newPlan.name.trim()) return
+                      void applyAllCoachProposals(i, newPlan.name)
+                      setNewPlan(null)
+                    }}
+                  >
+                    <input
+                      aria-label="Name des neuen Plans"
+                      value={newPlan.name}
+                      autoFocus
+                      onChange={(e) => setNewPlan({ msg: i, name: e.target.value })}
+                    />
+                    <button type="submit" disabled={!newPlan.name.trim()}>
+                      Anlegen
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setNewPlan(null)}>
+                      Abbrechen
+                    </button>
+                  </form>
+                ) : (
+                  <div className="proposal-all">
+                    <button
+                      className="secondary"
+                      onClick={() => setNewPlan({ msg: i, name: m.proposals?.find((p) => p.plan?.trim())?.plan?.trim() ?? 'Neuer Plan' })}
+                    >
+                      Als neuen Plan anlegen
+                    </button>
+                    {(m.proposals?.filter((p) => !p.applied).length ?? 0) > 1 && (
+                      <button className="secondary" onClick={() => void applyAllCoachProposals(i)}>
+                        Alle {m.proposals!.filter((p) => !p.applied).length} übernehmen
+                      </button>
+                    )}
+                  </div>
+                ))}
             </div>
           )
         })}
