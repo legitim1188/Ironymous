@@ -90,7 +90,7 @@ export async function planContext(planId: string, focusDayId?: string, db: Irony
       `Ich bearbeite gerade meinen Plan „${plan.name}“ (${planInfo(plan)}, ${days.length} ${days.length === 1 ? 'Tag' : 'Tage'}${plan.active ? '' : ', inaktiv'}).`,
       dayLines.length ? `Inhalt: ${dayLines.join(' | ')}.` : 'Der Plan hat noch keine Tage.',
       focus ? `Meine Frage bezieht sich auf den Tag „${focus.name}“.` : '',
-      'Vorschläge gelten nur für diesen Plan.',
+      'Vorschläge gelten nur für diesen Plan, außer ich möchte ausdrücklich einen neuen Plan.',
     ]
       .filter(Boolean)
       .join(' '),

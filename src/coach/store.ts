@@ -118,14 +118,17 @@ export async function applyCoachProposal(msgIndex: number, propIndex: number, p:
   return res
 }
 
-/** Übernimmt alle offenen Vorschläge einer Antwort nacheinander (z. B. ein ganzes Wochenprogramm). */
-export async function applyAllCoachProposals(msgIndex: number) {
+/**
+ * Übernimmt alle offenen Vorschläge einer Antwort nacheinander (z. B. ein ganzes Wochenprogramm).
+ * Mit `newPlan` landen alle in einem eigenen Plan dieses Namens (wird angelegt).
+ */
+export async function applyAllCoachProposals(msgIndex: number, newPlan?: string) {
   const proposals = state.messages[msgIndex]?.proposals ?? []
   let open = 0
   for (let j = 0; j < proposals.length; j++) {
     const p = state.messages[msgIndex]?.proposals?.[j]
     if (!p || p.applied || state.choices[`${msgIndex}-${j}`]) continue
-    const res = await applyCoachProposal(msgIndex, j, p)
+    const res = await applyCoachProposal(msgIndex, j, newPlan?.trim() ? { ...p, plan: newPlan.trim() } : p)
     if (!res.applied) open++
   }
   if (open > 0 && !state.error) set({ error: `${open} ${open === 1 ? 'Vorschlag braucht' : 'Vorschläge brauchen'} noch deine Auswahl.` })

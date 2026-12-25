@@ -155,3 +155,24 @@ describe('Vorschläge mit 3/7-Methode', () => {
     expect(await db.planExercises.get(pe.id)).toMatchObject({ scheme: 'gerade', sets: 4, repMin: 6, repMax: 8, targetWeightKg: 62.5, restSeconds: 90 })
   })
 })
+
+describe('Coach-Programm als eigenen Plan anlegen', () => {
+  it('legt den Plan mit dem genannten Namen an, auch aus einem anderen Plan heraus', async () => {
+    const db = await setup()
+    const ppl = await createPlan('PPL', db)
+    await addPlanDay(ppl.id, 'Push', db)
+    const mob = (exercise: string, day: string) =>
+      ({ ...proposal, exercise, day, plan: 'Mobility', muscleGroup: 'Beine', equipment: 'Körpergewicht', repMin: 0, repMax: 0, secMin: 30, secMax: 45 })
+    for (const p of [mob('90/90 Hüftrotation', 'Hüfte'), mob('Couch Stretch', 'Hüfte'), mob('Thoracic Opener', 'Oberkörper')]) {
+      expect((await applyProposal(p, undefined, db, ppl.id)).applied?.label).toMatch(/^Mobility · /)
+    }
+    const plans = (await db.plans.toArray()).filter((x) => !x.deleted)
+    expect(plans.map((x) => x.name).sort()).toEqual(['Mobility', 'PPL'])
+    const mobility = plans.find((x) => x.name === 'Mobility')!
+    const days = (await db.planDays.toArray()).filter((d) => d.planId === mobility.id).sort((a, b) => a.order - b.order)
+    expect(days.map((d) => d.name)).toEqual(['Hüfte', 'Oberkörper'])
+    expect((await db.planExercises.toArray()).filter((pe) => pe.planDayId === days[0].id)).toHaveLength(2)
+    // PPL bleibt unverändert
+    expect((await db.planDays.toArray()).filter((d) => d.planId === ppl.id)).toHaveLength(1)
+  })
+})

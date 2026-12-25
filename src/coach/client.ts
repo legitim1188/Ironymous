@@ -1,7 +1,7 @@
 import { db as defaultDb, type IronymousDB } from '../db/db'
-import { addPlanDay, addPlanExercise, getPlanDays, setPlanScheme, updatePlanExercise } from '../db/repo'
+import { addPlanDay, addPlanExercise, createPlan, getPlanDays, setPlanScheme, updatePlanExercise } from '../db/repo'
 import { newId } from '../db/db'
-import type { Equipment, MuscleGroup, PlanExercise } from '../db/types'
+import type { Equipment, MuscleGroup, Plan, PlanExercise } from '../db/types'
 import { buildSummary } from '../lib/coach'
 import { isTimed } from '../lib/timed'
 import { DEFAULTS_37, is37 } from '../lib/method37'
@@ -25,6 +25,8 @@ export interface Proposal {
   scheme?: 'normal' | '3-7'
   /** Name des Trainingstags, für den der Vorschlag gilt (kann leer sein) */
   day?: string
+  /** Name eines eigenen, neuen Plans für diesen Vorschlag (leer = bestehender Plan) */
+  plan?: string
   /** Für neue Übungen, die es im Katalog noch nicht gibt */
   muscleGroup?: string
   equipment?: string
@@ -192,6 +194,12 @@ async function newTargets(p: Proposal, db: IronymousDB, planId?: string): Promis
   return days.map((d) => ({ planExerciseId: NEW + d.id, label: label(d.name) }))
 }
 
+/** Plan mit diesem Namen (nicht gelöscht) oder neu angelegt. */
+async function planByName(name: string, db: IronymousDB): Promise<Plan> {
+  const found = (await db.plans.toArray()).find((x) => !x.deleted && lower(x.name) === lower(name))
+  return found ?? (await createPlan(name.trim(), db))
+}
+
 /** Übung aus dem Katalog (gleicher Name) oder neu als eigene Übung anlegen. */
 async function catalogExercise(p: Proposal, db: IronymousDB): Promise<string> {
   const found = (await db.exercises.toArray()).find((e) => !e.deleted && lower(e.name) === lower(p.exercise))
@@ -245,6 +253,8 @@ export async function applyProposal(
   planId?: string,
 ): Promise<{ applied: ProposalTarget | null; choices: ProposalTarget[] }> {
   if (!p.exercise?.trim()) return { applied: null, choices: [] }
+  // Eigener Plan gewünscht: Plan mit diesem Namen nehmen oder anlegen, alles Weitere passiert dort
+  if (p.plan?.trim()) planId = (await planByName(p.plan, db)).id
   let choices = await proposalTargets(p, db, planId)
   if (choices.length === 0) {
     const fresh = await newTargets(p, db, planId)
