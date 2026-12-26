@@ -682,3 +682,40 @@ article > .card-head > h3 { flex: 1; min-width: 0; }
 .entry { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
 .stepper-row button { flex-basis: 2.9rem; width: 2.9rem; }
 article.card.active > .card-head > h3 { flex: 1 1 auto; }
+
+/* ---------- Körperwerte ---------- */
+.body-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: end; }
+.body-form .field { margin: 0; min-width: 0; }
+.body-form .field:first-child, .body-form > button, .body-form > p { grid-column: 1 / -1; }
+.body-form input { width: 100%; min-width: 0; min-height: 48px; }
+/* iOS: Datumsfeld sonst breiter als seine Spalte */
+.body-form input[type='date'] { -webkit-appearance: none; appearance: none; }
+.body-form > button { min-height: 50px; }
+.body-form > p { margin: 0; }
+.body-range { margin-bottom: 1rem; }
+.body-charts h4 { margin: 1.25rem 0 0.4rem; font-size: 0.95rem; }
+.body-charts h4 .muted { font-weight: 400; }
+.body-charts > p.small { margin: 0.25rem 0 0; }
+.body-training-head { margin: 1.25rem 0 0.4rem; }
+.body-training-head h4 { margin: 0; }
+.body-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+.body-stat-value { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
+.chart-tip {
+  display: flex; flex-direction: column; gap: 0.1rem; padding: 0.5rem 0.75rem; font-size: 0.85rem;
+  background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: var(--radius-s);
+}
+.chart-tip span { color: var(--muted); }
+.body-entry, .body-entry:hover:not(:disabled) {
+  flex: 1; flex-direction: column; align-items: flex-start; gap: 0; padding: 0.35rem 0; min-height: 48px;
+  background: none; color: var(--text); text-align: left; font-weight: 400;
+}
+@media (min-width: 900px) {
+  .body-form { max-width: none; grid-template-columns: 1fr 1fr 1fr auto; }
+  .body-form .field:first-child, .body-form > button { grid-column: auto; }
+  .body-range { max-width: 24rem; }
+}
+.body-stats .tile-label { font-size: 0.78rem; white-space: nowrap; }
+.body-training-head select { max-width: none; min-width: 0; }
+/* Nach dem Antippen zeigt schon die senkrechte Linie die Auswahl */
+.body-charts .recharts-surface:focus { outline: none; }
+@media (max-width: 899px) { .chart-tip { padding: 0.35rem 0.6rem; font-size: 0.78rem; } }

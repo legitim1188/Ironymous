@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { IronymousDB } from '../db/db'
-import { addSet, startSession, finishSession } from '../db/repo'
+import { addSet, saveMeasurement, startSession, finishSession } from '../db/repo'
 import { decryptJson, deriveVault, encryptJson, generateCode, normalizeCode } from './crypto'
 import { syncNow, type SyncConfig } from './sync'
 
@@ -111,5 +111,23 @@ describe('Sync zwischen iPhone und Laptop', () => {
     expect(p.lastSeq).toBe(l.lastSeq)
     // Standardübungen haben auf beiden Geräten dieselben IDs: keine Dubletten
     expect(await phone.exercises.count()).toBe(await laptop.exercises.count())
+  })
+
+  it('holt Körperwerte nach, die eine ältere App-Version übersprungen hat', async () => {
+    const server = fakeServer()
+    const code = generateCode()
+    await saveMeasurement('2026-12-26', { weightKg: 82.4, bodyFatPct: 18.5 }, phone)
+    const p = (await syncNow({ code, lastSeq: 0, pushedUntil: 0 }, { db: phone, transport: server.transport })).cfg
+
+    // Der Laptop hat den Block mit alter Version schon als geholt markiert (Konfiguration ohne schema)
+    const old: SyncConfig = { code, lastSeq: p.lastSeq, pushedUntil: 0 }
+    const l = (await syncNow(old, { db: laptop, transport: server.transport })).cfg
+    expect((await laptop.measurements.toArray()).map((m) => [m.weightKg, m.bodyFatPct])).toEqual([[82.4, 18.5]])
+
+    // Danach wird nicht jedes Mal alles neu geholt
+    server.seen.length = 0
+    await syncNow(l, { db: laptop, transport: server.transport })
+    expect(JSON.parse(server.seen.find((x) => x.includes('"pull"'))!).since).toBe(l.lastSeq)
+    expect(server.seen.join('\n')).not.toContain('82.4')
   })
 })

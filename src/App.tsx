@@ -65,6 +65,7 @@ export default function App() {
           <Route path="/training" element={<TrainingPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/verlauf" element={<HistoryPage />} />
+          <Route path="/verlauf/koerper" element={<HistoryPage view="koerper" />} />
           <Route path="/plaene" element={<PlansPage />} />
           <Route path="/coach" element={<CoachPage />} />
           <Route path="/uebungen" element={<ExercisesPage />} />

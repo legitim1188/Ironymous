@@ -4,7 +4,8 @@ import { db } from '../db/db'
 import { deleteSession, deleteSet, restoreSet, updateSet } from '../db/repo'
 import { confirmDialog, showToast } from '../ui/overlay'
 import { EmptyState, Skeleton } from '../ui/Skeleton'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import BodyView from '../components/BodyView'
 import type { Exercise, Session, SetEntry } from '../db/types'
 import { volume } from '../lib/progress'
 import Icon from '../components/Icon'
@@ -14,7 +15,37 @@ import { isTimed } from '../lib/timed'
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
 
-export default function HistoryPage() {
+const VIEWS = [
+  { key: 'trainings', label: 'Trainings', to: '/verlauf' },
+  { key: 'koerper', label: 'Körper', to: '/verlauf/koerper' },
+] as const
+
+export default function HistoryPage({ view = 'trainings' }: { view?: (typeof VIEWS)[number]['key'] }) {
+  const navigate = useNavigate()
+  return (
+    <section>
+      <div className="page-head">
+        <h1>Verlauf</h1>
+        <div className="segmented" role="radiogroup" aria-label="Ansicht">
+          {VIEWS.map((v) => (
+            <button
+              key={v.key}
+              role="radio"
+              aria-checked={view === v.key}
+              className={view === v.key ? 'chip active' : 'chip'}
+              onClick={() => navigate(v.to, { replace: true })}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {view === 'koerper' ? <BodyView /> : <TrainingHistory />}
+    </section>
+  )
+}
+
+function TrainingHistory() {
   const data = useLiveQuery(async () => {
     const sessions = (await db.sessions.orderBy('startedAt').reverse().toArray()).filter((s) => !s.deleted && s.endedAt)
     const sets = (await db.sets.toArray()).filter((s) => !s.deleted)
@@ -23,11 +54,10 @@ export default function HistoryPage() {
     return { sessions, sets, days, exercises }
   })
   const [open, setOpen] = useState<string | null>(null)
-  if (!data) return <Skeleton rows={5} />
+  if (!data) return <Skeleton rows={5} title={false} />
 
   return (
-    <section>
-      <h1>Verlauf</h1>
+    <>
       {data.sessions.length === 0 && (
         <EmptyState icon="history" title="Noch keine Trainings">
           Sobald du ein Training beendest, erscheint es hier. Du kannst Sätze nachträglich korrigieren.{' '}
@@ -60,7 +90,7 @@ export default function HistoryPage() {
           </article>
         )
       })}
-    </section>
+    </>
   )
 }
 

@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Exercise, Plan, PlanDay, PlanExercise, Session, SetEntry } from './types'
+import type { Exercise, Measurement, Plan, PlanDay, PlanExercise, Session, SetEntry } from './types'
 import { SEED_EXERCISES, seedId } from './seed'
 
 export class IronymousDB extends Dexie {
@@ -9,6 +9,7 @@ export class IronymousDB extends Dexie {
   planExercises!: EntityTable<PlanExercise, 'id'>
   sessions!: EntityTable<Session, 'id'>
   sets!: EntityTable<SetEntry, 'id'>
+  measurements!: EntityTable<Measurement, 'id'>
 
   constructor(name = 'ironymous') {
     super(name)
@@ -60,6 +61,8 @@ export class IronymousDB extends Dexie {
             }
           })
       })
+    // Version 3: Körpergewicht und Körperfett
+    this.version(3).stores({ measurements: 'id, date, deleted, updatedAt' })
     this.on('populate', (tx) => {
       tx.table('exercises').bulkAdd(
         SEED_EXERCISES.map((e) => ({ ...e, id: seedId(e.name), updatedAt: 0, deleted: 0, custom: 0 })),
