@@ -13,6 +13,7 @@ export default function DataPage() {
       planExercises: await db.planExercises.toArray(),
       sessions: await db.sessions.toArray(),
       sets: await db.sets.toArray(),
+      measurements: await db.measurements.toArray(),
     }
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
     const a = document.createElement('a')

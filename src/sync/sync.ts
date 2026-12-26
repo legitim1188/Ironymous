@@ -2,7 +2,9 @@ import { db as defaultDb, type IronymousDB } from '../db/db'
 import { decryptJson, deriveVault, encryptJson, normalizeCode } from './crypto'
 
 /** Tabellen, die synchronisiert werden. Alle haben id, updatedAt und deleted. */
-export const SYNC_TABLES = ['exercises', 'plans', 'planDays', 'planExercises', 'sessions', 'sets'] as const
+export const SYNC_TABLES = ['exercises', 'plans', 'planDays', 'planExercises', 'sessions', 'sets', 'measurements'] as const
+/** Erhöhen, wenn SYNC_TABLES wächst: Dann holt jedes Gerät einmal alles neu (siehe syncNow). */
+const SYNC_SCHEMA = 2
 type TableName = (typeof SYNC_TABLES)[number]
 type Row = { id: string; updatedAt: number }
 
@@ -18,6 +20,8 @@ export interface SyncConfig {
   /** Höchster lokal bereits hochgeladener updatedAt-Wert */
   pushedUntil: number
   lastSyncAt?: number
+  /** Stand von SYNC_SCHEMA beim letzten Sync, fehlt bei älteren Kopplungen */
+  schema?: number
 }
 
 const STORAGE_KEY = 'ironymous.sync'
@@ -42,7 +46,7 @@ export function saveConfig(cfg: SyncConfig | null) {
 export function connect(codeInput: string): boolean {
   const code = normalizeCode(codeInput)
   if (!code) return false
-  saveConfig({ code, lastSeq: 0, pushedUntil: 0 })
+  saveConfig({ code, lastSeq: 0, pushedUntil: 0, schema: SYNC_SCHEMA })
   return true
 }
 
@@ -105,6 +109,9 @@ export async function syncNow(
   const send = opts.transport ?? httpTransport
   const { id, token, key } = await deriveVault(cfg.code)
   let { lastSeq, pushedUntil } = cfg
+  // Eine ältere App-Version überspringt Datensätze unbekannter Tabellen, zählt sie aber als geholt.
+  // Nach dem Update deshalb einmal von vorn holen. Last-Write-Wins macht das gefahrlos.
+  if ((cfg.schema ?? 1) < SYNC_SCHEMA) lastSeq = 0
 
   // 1. Hochladen (in Blöcken, damit große Erst-Synchronisationen nicht das Limit sprengen)
   const { records, max } = await collectChanges(pushedUntil, db)
@@ -130,6 +137,6 @@ export async function syncNow(
     if (!res.more) break
   }
 
-  const next: SyncConfig = { ...cfg, lastSeq, pushedUntil, lastSyncAt: Date.now() }
+  const next: SyncConfig = { ...cfg, lastSeq, pushedUntil, lastSyncAt: Date.now(), schema: SYNC_SCHEMA }
   return { cfg: next, result: { pushed: records.length, pulled } }
 }

@@ -3,19 +3,17 @@ import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
+import { listMeasurements } from '../db/repo'
 import { exerciseHistory, muscleHeatmap, personalRecords, weeklySummary } from '../lib/stats'
 import { groupBySession, suggestNext } from '../lib/coach'
 import { formatSeconds, formatSet, isTimed } from '../lib/timed'
+import { RANGES } from '../lib/body'
+import BodyCharts from '../components/BodyCharts'
 import { useChartColors } from '../lib/useChartColors'
 import { EmptyState, Skeleton } from '../ui/Skeleton'
 
 const dateShort = (ms: number) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
 const kg = (n: number) => `${n.toLocaleString('de-DE')} kg`
-const RANGES = [
-  { weeks: 4, label: '4 Wochen' },
-  { weeks: 13, label: '3 Monate' },
-  { weeks: 52, label: '1 Jahr' },
-] as const
 
 export default function DashboardPage() {
   const c = useChartColors()
@@ -25,6 +23,7 @@ export default function DashboardPage() {
     sessions: (await db.sessions.toArray()).filter((s) => !s.deleted && s.endedAt),
     sets: (await db.sets.toArray()).filter((s) => !s.deleted),
     exercises: (await db.exercises.toArray()).filter((e) => !e.deleted),
+    measurements: await listMeasurements(),
     planExercises: (await db.planExercises.toArray()).filter((p) => !p.deleted),
   }))
   const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets, range) : []), [data, range])
@@ -160,6 +159,10 @@ export default function DashboardPage() {
           </ResponsiveContainer>
         )}
       </div>
+
+      {data.measurements.length > 0 && (
+        <BodyCharts measurements={data.measurements} sessions={data.sessions} sets={data.sets} exercises={data.exercises} weeks={range} />
+      )}
 
       {heat && heat.rows.length > 0 && (
         <div className="panel">

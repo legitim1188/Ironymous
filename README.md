@@ -12,6 +12,10 @@ Persönliche Krafttrainings-App: Eintragen im Gym auf dem iPhone, Dashboard und 
 
 Der Sync ist Ende-zu-Ende-verschlüsselt (AES-GCM, WebCrypto). Aus einem zufälligen Kopplungscode werden Tresor-ID, Zugangstoken und Schlüssel abgeleitet. Der PHP-Endpunkt `public/api/sync.php` speichert nur verschlüsselte Blöcke unter `api/data/<tresor-id>/` und kennt weder Code noch Inhalte. Konflikte löst die App per Last-Write-Wins über `updatedAt`.
 
+## Körperwerte
+
+Unter „Verlauf → Körper“ lassen sich Gewicht und Körperfett mit Datum eintragen, höchstens ein Eintrag pro Tag. Die Kurven stehen auf derselben Zeitachse wie das Training (Volumen, Anzahl oder Kraft einer Übung), auch im Dashboard. Die Werte laufen über den verschlüsselten Sync und gehen nicht an den KI-Coach.
+
 ## Entwickeln
 
 ```bash

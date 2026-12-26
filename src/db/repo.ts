@@ -3,7 +3,7 @@ import { groupBySession } from '../lib/coach'
 import { blockWeek, GOAL_DEFAULTS, snapshotTargets, transferTarget } from '../lib/plan'
 import { DEFAULTS_37, is37, REPS_37 } from '../lib/method37'
 import { isTimed } from '../lib/timed'
-import type { ExerciseTarget, Plan, PlanDay, PlanExercise, Session, SetEntry, SetScheme } from './types'
+import type { ExerciseTarget, Measurement, Plan, PlanDay, PlanExercise, Session, SetEntry, SetScheme } from './types'
 
 const now = () => Date.now()
 const alive = <T extends { deleted: 0 | 1 }>(rows: T[]) => rows.filter((r) => r.deleted === 0)
@@ -426,4 +426,53 @@ export async function recentExerciseIds(limit = 6, db: IronymousDB = defaultDb):
     if (ids.length >= limit) break
   }
   return ids
+}
+
+// ---------- Körperwerte ----------
+
+/** Feste ID je Tag, damit es auch nach dem Sync nur einen Eintrag pro Tag gibt. */
+export const measurementId = (date: string) => `body-${date}`
+
+export const WEIGHT_RANGE = { min: 20, max: 400 }
+export const BODY_FAT_RANGE = { min: 2, max: 75 }
+
+const inRange = (v: number | undefined, r: { min: number; max: number }) => v === undefined || (v >= r.min && v <= r.max)
+
+/** Alle Körperwerte, älteste zuerst. */
+export async function listMeasurements(db: IronymousDB = defaultDb): Promise<Measurement[]> {
+  return alive(await db.measurements.orderBy('date').toArray())
+}
+
+/**
+ * Trägt Körperwerte für einen Tag ein oder ändert den Eintrag dieses Tages. Nur die übergebenen
+ * Felder ändern sich, `undefined` leert ein Feld. Mindestens ein Wert muss übrig bleiben.
+ */
+export async function saveMeasurement(
+  date: string,
+  changes: Partial<Pick<Measurement, 'weightKg' | 'bodyFatPct'>>,
+  db: IronymousDB = defaultDb,
+): Promise<Measurement> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Ungültiges Datum')
+  return db.transaction('rw', db.measurements, async () => {
+    const id = measurementId(date)
+    const old = await db.measurements.get(id)
+    const entry: Measurement = {
+      ...(old && !old.deleted ? old : {}),
+      ...changes,
+      id,
+      date,
+      updatedAt: Math.max(now(), (old?.updatedAt ?? 0) + 1),
+      deleted: 0,
+    }
+    if (entry.weightKg === undefined && entry.bodyFatPct === undefined) throw new Error('Kein Wert angegeben')
+    if (!inRange(entry.weightKg, WEIGHT_RANGE)) throw new Error('Ungültiges Gewicht')
+    if (!inRange(entry.bodyFatPct, BODY_FAT_RANGE)) throw new Error('Ungültiger Körperfettanteil')
+    await db.measurements.put(entry)
+    return entry
+  })
+}
+
+/** Löscht einen Eintrag (weich) oder holt ihn mit `deleted = 0` zurück. */
+export async function setMeasurementDeleted(id: string, deleted: 0 | 1, db: IronymousDB = defaultDb) {
+  await db.measurements.update(id, { deleted, updatedAt: now() })
 }

@@ -120,3 +120,14 @@ export interface SetEntry extends SyncFields {
   scheme?: '3-7'
   createdAt: number
 }
+
+/**
+ * Körperwerte eines Tages. Höchstens ein Eintrag pro Tag: Die ID leitet sich aus dem Datum ab
+ * (siehe measurementId), damit zwei Geräte für denselben Tag nicht zwei Einträge anlegen.
+ */
+export interface Measurement extends SyncFields {
+  /** Kalendertag in lokaler Zeit, JJJJ-MM-TT */
+  date: string
+  weightKg?: number
+  bodyFatPct?: number
+}
