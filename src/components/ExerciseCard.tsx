@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet, setSession37 } from '../db/repo'
+import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet, setExerciseBar, setSession37 } from '../db/repo'
 import { EXTRA_STEP, increment, suggestNext } from '../lib/coach'
 import { platesPerSide, useSettings } from '../lib/settings'
 import { tick } from '../lib/feedback'
@@ -205,7 +205,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           {!exercise.note && <ExerciseNote exercise={exercise} />}
         </div>
       )}
-      {exercise && !timed && working.length === 0 && last !== undefined && history !== undefined && (
+      {exercise && working.length === 0 && last !== undefined && history !== undefined && (
         <WarmupBox
           sessionId={sessionId}
           exercise={exercise}
@@ -253,17 +253,15 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           topset={topset ? (working.length === 0 ? 'pending' : 'done') : undefined}
           backoffPercent={target?.backoffPercent ?? 10}
           rirTarget={target?.rirTarget}
-          onSave={async (weightKg, amount, rir, warmup) => {
+          onSave={async (weightKg, amount, rir) => {
             const value = timed ? { reps: 0, seconds: amount } : { reps: amount }
-            await addSet({ sessionId, exerciseId, weightKg, ...value, rir, warmup, scheme: method37 ? '3-7' : undefined })
+            await addSet({ sessionId, exerciseId, weightKg, ...value, rir, scheme: method37 ? '3-7' : undefined })
             tick()
-            // Von Hand eingetragener Aufwärmsatz: danach wieder das Arbeitsgewicht vorschlagen
             setChosenKg(undefined)
-            if (!warmup)
-              onSetSaved(
-                method37 ? restAfter(working.length, target!.restSeconds) : (target?.restSeconds ?? 90),
-                planned > 0 && working.length + 1 >= planned,
-              )
+            onSetSaved(
+              method37 ? restAfter(working.length, target!.restSeconds) : (target?.restSeconds ?? 90),
+              planned > 0 && working.length + 1 >= planned,
+            )
           }}
         />
       )}
@@ -305,6 +303,27 @@ function Rounds37({ working, rounds }: { working: SetEntry[]; rounds: number }) 
   )
 }
 
+const BARS = [0, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30]
+
+/** Stange nur für diese Übung umstellen, etwa für die Multipresse. */
+function BarSelect({ exercise, standardKg }: { exercise: Exercise; standardKg: number }) {
+  return (
+    <select
+      className="bar-select"
+      aria-label={`Stange bei ${exercise.name}`}
+      value={exercise.barKg ?? 'standard'}
+      onChange={(e) => void setExerciseBar(exercise.id, e.target.value === 'standard' ? undefined : Number(e.target.value))}
+    >
+      <option value="standard">Stange {fmt(standardKg)} kg</option>
+      {BARS.filter((kg) => kg !== standardKg || kg === exercise.barKg).map((kg) => (
+        <option key={kg} value={kg}>
+          Stange {fmt(kg)} kg
+        </option>
+      ))}
+    </select>
+  )
+}
+
 function EntryForm(props: {
   exercise?: Exercise
   initialWeight: number
@@ -323,7 +342,7 @@ function EntryForm(props: {
   backoffPercent?: number
   rirTarget?: number
   /** amount: Wiederholungen, bei Übungen auf Zeit Sekunden */
-  onSave: (weightKg: number, amount: number, rir: number | undefined, warmup: boolean) => Promise<void>
+  onSave: (weightKg: number, amount: number, rir: number | undefined) => Promise<void>
 }) {
   const settings = useSettings()
   const [weight, setWeight] = useState(props.initialWeight)
@@ -331,15 +350,15 @@ function EntryForm(props: {
   const [seconds, setSeconds] = useState(props.initialSeconds)
   const [holding, setHolding] = useState(false)
   const [rir, setRir] = useState<number | undefined>(undefined)
-  const [warmup, setWarmup] = useState(false)
   const [saving, setSaving] = useState(false)
 
   const step =
     settings.weightStep === 'auto' ? increment(props.exercise?.equipment, props.exercise?.muscleGroup) || EXTRA_STEP : settings.weightStep
-  // Innerhalb einer 3/7-Serie sind nur 15 s Zeit: RIR nur nach dem letzten Teilsatz, Aufwärmen nur davor
+  // Innerhalb einer 3/7-Serie sind nur 15 s Zeit: RIR nur nach dem letzten Teilsatz
   const mini = props.index37 === undefined ? undefined : props.index37 % REPS_37.length
   const isBarbell = props.exercise?.equipment === 'Langhantel'
-  const plates = isBarbell ? platesPerSide(weight, settings.barKg, settings.plates) : undefined
+  const barKg = props.exercise?.barKg ?? settings.barKg
+  const plates = isBarbell ? platesPerSide(weight, barKg, settings.plates) : undefined
 
   const amount = props.timed ? Math.round(seconds) : reps
   const text = (kg: number) => formatSet(props.timed ? { weightKg: kg, reps: 0, seconds: amount } : { weightKg: kg, reps })
@@ -348,9 +367,8 @@ function EntryForm(props: {
     if (amount <= 0 || saving || holding) return
     setSaving(true)
     try {
-      await props.onSave(weight, amount, rir, warmup)
+      await props.onSave(weight, amount, rir)
       setRir(undefined)
-      setWarmup(false)
     } finally {
       setSaving(false)
     }
@@ -367,7 +385,7 @@ function EntryForm(props: {
                 {props.topset && <span className="small">{props.topset === 'pending' && i === 0 ? 'Top-Set' : 'Back-off'} · </span>}
                 {text(props.topset === 'pending' && i > 0 ? backoffWeight(weight, props.backoffPercent, step) : weight)}
               </span>
-              {i === 0 && !warmup && !holding && (
+              {i === 0 && !holding && (
                 <button className="tick-button" aria-label={`Satz ${props.setNumber} mit ${text(weight)} abhaken`} onClick={save}>
                   <Icon name="check" size={20} />
                 </button>
@@ -407,10 +425,10 @@ function EntryForm(props: {
           }}
         />
       )}
-      {plates && (
-        <p className="plates small" aria-live="polite">
-          {weight <= settings.barKg ? (
-            <span className="muted">Leere Stange ({fmt(settings.barKg)} kg)</span>
+      {plates && props.exercise && (
+        <div className="plates small">
+          {weight <= barKg ? (
+            <span className="muted">{barKg > 0 ? 'Leere Stange' : 'Keine Scheiben'}</span>
           ) : (
             <>
               <span className="muted">Pro Seite:</span>
@@ -422,7 +440,8 @@ function EntryForm(props: {
               {plates.rest > 0 && <span className="muted">+ {fmt(plates.rest)} kg nicht steckbar</span>}
             </>
           )}
-        </p>
+          <BarSelect exercise={props.exercise} standardKg={settings.barKg} />
+        </div>
       )}
       {!props.timed && (mini === undefined || mini === REPS_37.length - 1) && (
         <div className="rir" role="group" aria-label="Wiederholungen in Reserve">
@@ -444,14 +463,8 @@ function EntryForm(props: {
           ))}
         </div>
       )}
-      {!mini && (
-        <label className="switch compact">
-          <input type="checkbox" checked={warmup} onChange={(e) => setWarmup(e.target.checked)} />
-          <span>Aufwärmsatz (zählt nicht zum Ziel)</span>
-        </label>
-      )}
       <button className="big-button save-button" onClick={save} disabled={saving || holding}>
-        <span>{warmup ? 'Aufwärmsatz speichern' : mini !== undefined ? `${reps} Wdh. speichern` : `Satz ${props.setNumber} speichern`}</span>
+        <span>{mini !== undefined ? `${reps} Wdh. speichern` : `Satz ${props.setNumber} speichern`}</span>
         <span className="save-values">{text(weight)}</span>
       </button>
     </>

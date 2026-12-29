@@ -40,6 +40,7 @@ export default function SettingsPage() {
             ))}
           </select>
         </label>
+        <p className="muted small">Für einzelne Übungen, etwa an der Multipresse, stellst du die Stange im Training direkt bei den Scheiben um.</p>
 
         <p className="field-label" id="plates-label">Scheiben im Gym (für den Plattenrechner)</p>
         <div className="segmented wrap" role="group" aria-labelledby="plates-label">

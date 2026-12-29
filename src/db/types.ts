@@ -35,6 +35,8 @@ export interface Exercise extends SyncFields {
   timed?: 0 | 1
   /** Eigene Notiz, z. B. „Sitz Stufe 4“. Erscheint bei jedem Training mit dieser Übung, geht nicht an den KI-Coach. */
   note?: string
+  /** Gewicht der Stange, wenn es von der Einstellung abweicht (z. B. Multipresse). 0 = nur die Scheiben zählen. */
+  barKg?: number
 }
 
 export type PlanGoal = 'Kraft' | 'Muskelaufbau' | 'Allgemein'

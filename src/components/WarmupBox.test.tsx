@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { db } from '../db/db'
@@ -48,4 +48,56 @@ it('rechnet mit dem von Hand eingestellten Gewicht', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Aufwärmsatz 1 mit 50 kg × 8 abhaken/ }))
   expect(await screen.findByRole('button', { name: /Aufwärmsatz 2 mit 75 kg × 4 abhaken/ })).toBeTruthy()
   expect(screen.getByRole('button', { name: /Satz 1 speichern/ }).textContent).toContain('100 kg')
+})
+
+it('trägt eigene Aufwärmsätze ein, auch ohne Empfehlung', async () => {
+  const session = (await getActiveSession())!
+  const pullUps = await idOf('Klimmzüge')
+  await db.sessions.update(session.id, { exerciseIds: [pullUps] })
+  render(
+    <MemoryRouter>
+      <SessionView session={(await getActiveSession())!} onFinished={() => {}} />
+    </MemoryRouter>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Eigenen Aufwärmsatz eintragen' }))
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  const form = within(screen.getByRole('form', { name: 'Eigener Aufwärmsatz' }))
+  fireEvent.change(form.getByLabelText(/Wdh/, { selector: 'input' }), { target: { value: '5' } })
+  fireEvent.click(form.getByRole('button', { name: 'Speichern' }))
+  expect(await screen.findByText('Aufgewärmt.')).toBeTruthy()
+  expect((await getSessionSets(session.id)).map((s) => [s.weightKg, s.reps, s.warmup])).toEqual([[0, 5, 1]])
+  // Zählt nicht als Arbeitssatz und startet keine Pause
+  expect(screen.getByRole('button', { name: /Satz 1 speichern/ })).toBeTruthy()
+  expect(screen.queryByText(/Pause/)).toBeNull()
+})
+
+it('ein leichter eigener Satz lässt die Empfehlung stehen', async () => {
+  const session = (await getActiveSession())!
+  await addSet({ sessionId: session.id, exerciseId: await idOf('Bankdrücken'), weightKg: 20, reps: 10, warmup: true })
+  render(
+    <MemoryRouter>
+      <SessionView session={session} onFinished={() => {}} />
+    </MemoryRouter>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: /Warmmachen.*2 Sätze/ }))
+  expect(screen.getByRole('button', { name: /Aufwärmsatz 1 mit 40 kg/ })).toBeTruthy()
+})
+
+it('stellt die Stange nur für diese Übung um', async () => {
+  const session = (await getActiveSession())!
+  const bench = await idOf('Bankdrücken')
+  render(
+    <MemoryRouter>
+      <SessionView session={session} onFinished={() => {}} />
+    </MemoryRouter>,
+  )
+  const plates = () => [...document.querySelectorAll('.plate')].map((p) => p.textContent)
+  const select = await screen.findByRole('combobox', { name: 'Stange bei Bankdrücken' })
+  expect(plates()).toEqual(['25', '5'])
+  fireEvent.change(select, { target: { value: '0' } })
+  await waitFor(() => expect(plates()).toEqual(['25', '15']))
+  expect((await db.exercises.get(bench))!.barKg).toBe(0)
+  fireEvent.change(select, { target: { value: 'standard' } })
+  await waitFor(() => expect(plates()).toEqual(['25', '5']))
+  expect((await db.exercises.get(bench))!.barKg).toBeUndefined()
 })
