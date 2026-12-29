@@ -54,6 +54,12 @@ describe('suggestNext', () => {
     expect(suggestNext(h, target, bench)).toMatchObject({ kind: 'deload', weightKg: 72.5, reps: 12 })
   })
 
+  it('hält weniger Sätze nicht für Stillstand, wenn die Sätze besser werden', () => {
+    const sets = (id: string, n: number, reps: number) => Array.from({ length: n }, () => set(id, 80, reps))
+    expect(suggestNext([sets('a', 3, 9), sets('b', 3, 10), sets('c', 2, 11)], target, bench)).toMatchObject({ kind: 'wiederholungen', weightKg: 80, reps: 12 })
+    expect(suggestNext([sets('a', 3, 10), sets('b', 3, 10), sets('c', 2, 10)], target, bench).kind).toBe('deload')
+  })
+
   it('nutzt kleinere Schritte bei Isolationsübungen und Kurzhanteln', () => {
     expect(increment('Kabelzug', 'Trizeps')).toBe(1.25)
     expect(increment('Kurzhantel', 'Brust')).toBe(2)

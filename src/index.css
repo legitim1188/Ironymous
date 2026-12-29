@@ -204,7 +204,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .stepper-unit { display: none; }
 
 .rir { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.75rem; }
-.rir > span { margin-right: 0.25rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; }
 .chip {
   flex: 1 1 0; min-height: 40px; padding: 0.35rem 0;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--line-strong); font-weight: 600;
@@ -448,8 +447,6 @@ button.danger-solid, button.danger-solid:hover:not(:disabled) { background: var(
 .empty-icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 
 /* ---------- Training: abhaken, Aufwärmen, Scheiben, Pause ---------- */
-.sets.planned { margin-top: 0; }
-.sets.planned .set-no { background: transparent; color: var(--muted); border: 1.5px dashed var(--line-strong); }
 .sets li.warmup .set-no { background: rgba(250, 204, 21, 0.14); color: var(--warn); }
 .sets li.warmup .set-val { color: var(--muted); font-weight: 500; }
 .tick-button {
@@ -624,8 +621,6 @@ article > .card-head > h3 { flex: 1; min-width: 0; }
 .mini-37.next { border: 2px solid var(--accent); color: var(--text); }
 .mini-37.ok { border: 0; background: var(--accent); color: var(--accent-ink); }
 .mini-37.short { border: 0; background: rgba(250, 204, 21, 0.18); color: var(--warn); }
-.card-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
-.card-links .link { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; }
 .hint-37 { align-self: center; }
 
 /* ---------- Gym-Bedienung: eine Übung offen, große Ziele, Pause im Daumenbereich ---------- */
@@ -811,3 +806,47 @@ article.card.active > .card-head > h3 { flex: 1 1 auto; }
 .warmup-own .entry { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 .warmup-own .stepper-row button { flex-basis: 2.75rem; width: 2.75rem; min-height: 56px; }
 .warmup-own .stepper-row input { font-size: 1.3rem; }
+
+/* ---------- Übungskarte: kurz, Speichern immer erreichbar, Sätze antippen zum Ändern ---------- */
+.target-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: 0.1rem 0 0.4rem; font-size: 0.9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.card.done .target-progress { color: var(--accent); }
+.planned { margin: 0.6rem 0 0; font-variant-numeric: tabular-nums; }
+.planned strong { color: var(--text); font-weight: 600; }
+.exercise-menu { position: relative; flex: none; }
+.exercise-menu .icon-button { width: 44px; height: 44px; margin-right: -0.5rem; }
+.exercise-menu-list {
+  position: absolute; top: 100%; right: -0.5rem; z-index: 6; width: max-content; min-width: 14rem; max-width: 18rem; margin: 0.25rem 0 0; padding: 0.25rem; list-style: none;
+  background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.exercise-menu-list button, .exercise-menu-list button:hover:not(:disabled) {
+  display: flex; justify-content: flex-start; gap: 0.7rem; width: 100%; min-height: 48px; padding: 0.5rem 0.75rem;
+  background: transparent; color: var(--text); text-align: left; font-weight: 550;
+}
+.exercise-menu-list button:hover:not(:disabled) { background: var(--hover); }
+.exercise-menu-list .icon { flex: none; color: var(--muted); }
+.set-edit, .set-edit:hover:not(:disabled) {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 44px; padding: 0;
+  background: transparent; color: inherit; border: 0; text-align: left; font-variant-numeric: tabular-nums;
+}
+.set-edit .icon { flex: none; color: var(--muted); }
+.sets li.editing { display: block; }
+.edit-set { margin: 0.4rem 0 0.6rem; }
+button.mini-37 { min-height: 0; padding: 0; width: 100%; }
+button.mini-37.short:hover:not(:disabled) { background: rgba(250, 204, 21, 0.28); }
+.rir { flex-wrap: wrap; }
+.rir > p { flex: 1 0 100%; margin: 0 0 0.1rem; }
+.rir > .chip { flex: 1; }
+.plates { flex-wrap: nowrap; justify-content: space-between; }
+.plates-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-width: 0; }
+.plates-label { flex: 1 0 100%; }
+.bar-select { flex: none; }
+/* Klebt über der Tab-Leiste, bei laufender Pause über dem Timer */
+.card .save-button { position: sticky; bottom: calc(4.4rem + env(safe-area-inset-bottom)); z-index: 5; min-height: 60px; padding-block: 0.6rem; box-shadow: 0 0 0 0.5rem var(--panel); }
+.session.resting .save-button { bottom: calc(4.6rem + env(safe-area-inset-bottom) + 64px + 0.5rem); }
+@media (min-width: 900px) {
+  .card .save-button, .session.resting .save-button { bottom: 1rem; }
+}
+/* Beim Kleben darf nichts durchscheinen, auch wenn der Knopf gerade gesperrt ist */
+.card .save-button:disabled { opacity: 1; background: var(--panel-2); color: var(--muted); }
+.entry-form:not([hidden]) { display: contents; }
+.exercise-menu > button svg { stroke-width: 3.5; }

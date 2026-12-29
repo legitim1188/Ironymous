@@ -39,6 +39,9 @@ export function formatSet(s: Pick<SetEntry, 'weightKg' | 'reps' | 'seconds'>): s
   return s.weightKg > 0 ? `${kg} × ${formatSeconds(s.seconds)}` : formatSeconds(s.seconds)
 }
 
+/** RIR als Text: „2 in Reserve“ */
+export const formatReserve = (rir: number) => `${rir}${rir >= 4 ? '+' : ''} in Reserve`
+
 /** Kompakte Form für den KI-Coach: „60×8(2)“ oder „45s“ bzw. „10×45s“. */
 export function compactSet(s: Pick<SetEntry, 'weightKg' | 'reps' | 'seconds' | 'rir'>): string {
   const kg = s.weightKg.toLocaleString('de-DE')

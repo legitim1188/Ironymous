@@ -4,8 +4,21 @@ import type { Exercise } from '../db/types'
 import Icon from './Icon'
 
 /** Eigene Notiz zu einer Übung. Gilt für die Übung, nicht für ein Training, und erscheint deshalb jedes Mal wieder. */
-export default function ExerciseNote({ exercise }: { exercise: Pick<Exercise, 'id' | 'name' | 'note'> }) {
-  const [draft, setDraft] = useState<string | null>(null)
+export default function ExerciseNote({
+  exercise,
+  startOpen,
+  onClose,
+}: {
+  exercise: Pick<Exercise, 'id' | 'name' | 'note'>
+  /** Gleich mit dem Eingabefeld beginnen (aus dem Menü der Übung) */
+  startOpen?: boolean
+  onClose?: () => void
+}) {
+  const [draft, setDraft] = useState<string | null>(startOpen ? (exercise.note ?? '') : null)
+  const close = () => {
+    setDraft(null)
+    onClose?.()
+  }
   if (draft === null) {
     return exercise.note ? (
       <button type="button" className="note" aria-label={`Notiz zu ${exercise.name} bearbeiten: ${exercise.note}`} onClick={() => setDraft(exercise.note ?? '')}>
@@ -25,7 +38,7 @@ export default function ExerciseNote({ exercise }: { exercise: Pick<Exercise, 'i
       onSubmit={(e) => {
         e.preventDefault()
         void setExerciseNote(exercise.id, draft)
-        setDraft(null)
+        close()
       }}
     >
       <textarea
@@ -38,7 +51,7 @@ export default function ExerciseNote({ exercise }: { exercise: Pick<Exercise, 'i
         onChange={(e) => setDraft(e.target.value)}
       />
       <button type="submit">Speichern</button>
-      <button type="button" className="secondary" onClick={() => setDraft(null)}>
+      <button type="button" className="secondary" onClick={close}>
         Abbrechen
       </button>
     </form>
