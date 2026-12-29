@@ -20,9 +20,11 @@ export default function RestTimer({ startedAt, seconds, onAdjust, onDone }: Prop
   }, [])
   const left = Math.max(0, Math.ceil(seconds - (nowMs - startedAt) / 1000))
   const over = left === 0
+  // War die Pause beim Zurückkehren auf die Seite schon vorbei, kommt kein verspäteter Ton
+  const [overAtStart] = useState(over)
   useEffect(() => {
-    if (over && sound) chime()
-  }, [over, sound])
+    if (over && sound && !overAtStart) chime()
+  }, [over, sound, overAtStart])
   const mm = Math.floor(left / 60)
   const ss = String(left % 60).padStart(2, '0')
   const pct = Math.min(100, ((nowMs - startedAt) / 1000 / seconds) * 100)

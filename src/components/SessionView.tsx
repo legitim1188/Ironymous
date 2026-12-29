@@ -12,6 +12,7 @@ import { requestSync } from '../sync/manager'
 import { confirmDialog, showToast } from '../ui/overlay'
 import { unlockAudio } from '../lib/feedback'
 import { useSettings } from '../lib/settings'
+import { useRest } from '../lib/rest'
 import { is37, REPS_37 } from '../lib/method37'
 import { afterSupersetSet, partnerOf } from '../lib/superset'
 import { useWakeLock } from '../lib/useWakeLock'
@@ -38,7 +39,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
   const planId = session.planId ?? day?.planId
   const [picking, setPicking] = useState(false)
   const [swapping, setSwapping] = useState<Exercise | null>(null)
-  const [rest, setRest] = useState<{ startedAt: number; seconds: number } | null>(null)
+  const [rest, setRest] = useRest(session.id)
   // Nur eine Übung ist offen: die gewählte, sonst die erste, die noch nicht fertig ist
   const [chosen, setChosen] = useState<string | null>(null)
   const { keepAwake } = useSettings()
@@ -195,6 +196,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
 
       {rest && (
         <RestTimer
+          key={rest.startedAt}
           startedAt={rest.startedAt}
           seconds={rest.seconds}
           onAdjust={(d) => setRest((r) => (r ? { ...r, seconds: Math.max(5, r.seconds + d) } : r))}
