@@ -13,6 +13,7 @@ import { format37, is37, repsAt, REPS_37, restAfter } from '../lib/method37'
 import Stepper from './Stepper'
 import HoldTimer from './HoldTimer'
 import Icon from './Icon'
+import WarmupBox from './WarmupBox'
 import CoachButton from '../coach/CoachButton'
 import { exerciseTopic } from '../coach/topics'
 
@@ -49,6 +50,9 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const replaced = useLiveQuery(async () => (target?.replaces ? await db.exercises.get(target.replaces) : undefined), [target?.replaces])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
   const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
+  // Vor dem ersten Arbeitssatz von Hand eingestelltes Gewicht, danach richten sich die Aufwärmsätze
+  const [chosenKg, setChosenKg] = useState<number | undefined>(undefined)
+  const { weightStep } = useSettings()
   const suggestion = history && suggestNext(history, target, exercise, { deload })
   const working = sets.filter((s) => !s.warmup)
   const timed = isTimed(exercise)
@@ -61,8 +65,10 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const backoffKg = topKg !== undefined ? backoffWeight(topKg, target?.backoffPercent ?? 10, step) : undefined
   const lastWorking = last?.filter((s) => !s.warmup)
   // Vorbelegen: eigener letzter Satz in diesem Training, sonst Vorschlag des Coachs, sonst Werte vom letzten Mal
-  const ref = method37 ? working.at(-1) : sets.at(-1)
+  // (Aufwärmsätze zählen nicht, sonst stünde danach das Aufwärmgewicht im Arbeitssatz)
+  const ref = working.at(-1)
   const initialWeight =
+    (working.length === 0 ? chosenKg : undefined) ??
     (working.length === 1 && backoffKg !== undefined ? backoffKg : undefined) ??
     ref?.weightKg ??
     (suggestion && (suggestion.kind !== 'start' || (method37 && suggestion.weightKg > 0)) ? suggestion.weightKg : undefined) ??
@@ -172,6 +178,15 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           )}
         </div>
       )}
+      {exercise && !timed && working.length === 0 && last !== undefined && history !== undefined && (
+        <WarmupBox
+          sessionId={sessionId}
+          exercise={exercise}
+          target={target}
+          workKg={initialWeight}
+          stepKg={weightStep === 'auto' ? step : weightStep}
+        />
+      )}
       {method37 && <Rounds37 working={working} rounds={target!.sets} />}
       {sets.some((s) => !method37 || s.warmup) && (
         <ol className="sets" aria-label="Erledigte Sätze">
@@ -197,13 +212,14 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
       )}
       {exercise && last !== undefined && history !== undefined && (
         <EntryForm
-          key={method37 ? `37-${sets.length}` : sets.length === 0 ? 'first' : topset && working.length === 1 ? 'backoff' : 'next'}
+          key={method37 ? `37-${sets.length}` : working.length === 0 ? `first-${sets.length}` : topset && working.length === 1 ? 'backoff' : 'next'}
           exercise={exercise}
           initialWeight={initialWeight}
           initialReps={initialReps}
           timed={timed}
           initialSeconds={initialSeconds}
           onHoldStart={onHoldStart}
+          onWeightChange={setChosenKg}
           setNumber={working.length + 1}
           index37={method37 ? working.length : undefined}
           plannedLeft={target && !method37 ? Math.max(0, target.sets - working.length) : 0}
@@ -214,6 +230,8 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
             const value = timed ? { reps: 0, seconds: amount } : { reps: amount }
             await addSet({ sessionId, exerciseId, weightKg, ...value, rir, warmup, scheme: method37 ? '3-7' : undefined })
             tick()
+            // Von Hand eingetragener Aufwärmsatz: danach wieder das Arbeitsgewicht vorschlagen
+            setChosenKg(undefined)
             if (!warmup)
               onSetSaved(
                 method37 ? restAfter(working.length, target!.restSeconds) : (target?.restSeconds ?? 90),
@@ -268,6 +286,7 @@ function EntryForm(props: {
   timed: boolean
   initialSeconds: number
   onHoldStart?: () => void
+  onWeightChange?: (weightKg: number) => void
   setNumber: number
   /** 3/7-Methode: Index des nächsten Teilsatzes in diesem Training */
   index37?: number
@@ -331,7 +350,16 @@ function EntryForm(props: {
         </ol>
       )}
       <div className="entry">
-        <Stepper label="Gewicht" unit="kg" value={weight} step={step} onChange={setWeight} />
+        <Stepper
+          label="Gewicht"
+          unit="kg"
+          value={weight}
+          step={step}
+          onChange={(kg) => {
+            setWeight(kg)
+            props.onWeightChange?.(kg)
+          }}
+        />
         {props.timed ? (
           <Stepper label="Sekunden" value={seconds} step={5} min={1} onChange={setSeconds} />
         ) : (

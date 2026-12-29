@@ -739,3 +739,19 @@ article.card.active > .card-head > h3 { flex: 1 1 auto; }
 }
 /* Auf dem Laptop dunkelt schon das Fenster selbst ab */
 @media (min-width: 900px) { .day-backdrop { background: none; } }
+
+/* ---------- Warmmachen ---------- */
+.warmup-box { border: 1px solid var(--line-strong); border-radius: var(--radius); margin: 0.6rem 0; }
+.warmup-toggle, .warmup-toggle:hover:not(:disabled), .warmup-toggle:active:not(:disabled) {
+  width: 100%; min-height: 56px; display: flex; align-items: center; gap: 0.7rem; padding: 0.4rem 0.9rem;
+  background: transparent; color: var(--text); border: 0; text-align: left; transform: none;
+}
+.warmup-toggle > span { flex: 1; display: flex; flex-direction: column; }
+.warmup-toggle .small { font-weight: 500; }
+.warmup-toggle > .icon:first-child, .warmup-ok .icon { flex: none; color: var(--warn); }
+.warmup-toggle[aria-expanded='true'] > .icon:last-child { transform: rotate(90deg); }
+.warmup-box > p { margin: 0 0.9rem; }
+.warmup-box .sets { margin: 0.2rem 0.9rem 0.6rem; }
+.warmup-box .set-no { width: 2rem; background: rgba(250, 204, 21, 0.14); color: var(--warn); }
+.warmup-ok { display: flex; align-items: center; gap: 0.6rem; margin: 0.6rem 0; font-size: 0.92rem; color: var(--muted); }
+.warmup-ok strong { color: var(--text); }
