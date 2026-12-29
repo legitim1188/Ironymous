@@ -36,8 +36,8 @@ export default function TrainingPage() {
             <h2>Nach Plan</h2>
             <EmptyState icon="plans" title="Noch kein Trainingsplan">
               Lege unter <Link to="/plaene">Pläne</Link> einen Plan mit Trainingstagen an, zum Beispiel Push, Pull und
-              Beine. Dann startest du hier mit einem Tipp und siehst deine Zielsätze. Inaktive Pläne erscheinen hier
-              nicht.
+              Beine. Hier siehst du dann vor dem Start alle Übungen mit deinen Zielsätzen. Inaktive Pläne erscheinen
+              hier nicht.
             </EmptyState>
           </>
         }
