@@ -1,4 +1,5 @@
 import type { Measurement, Session, SetEntry } from '../db/types'
+import type { Loads } from './load'
 import { weekStart, weeklySummary } from './stats'
 
 /** Auswählbare Zeiträume im Dashboard und bei den Körperwerten. */
@@ -58,8 +59,8 @@ export interface TrainingWeek {
 }
 
 /** Körperwerte und Training auf derselben Zeitachse, die letzten `weeks` Wochen inklusive der aktuellen. */
-export function bodyTimeline(measurements: Measurement[], sessions: Session[], sets: SetEntry[], weeks: number, now = Date.now()) {
-  const summary = weeklySummary(sessions, sets, weeks, now)
+export function bodyTimeline(measurements: Measurement[], sessions: Session[], sets: SetEntry[], weeks: number, now = Date.now(), loads?: Loads) {
+  const summary = weeklySummary(sessions, sets, weeks, now, loads)
   const from = summary[0].start
   const last = new Date(summary[weeks - 1].start)
   const to = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 7).getTime()

@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { summarizeSession } from '../lib/summary'
+import { makeLoads } from '../lib/load'
 import { formatSet } from '../lib/timed'
 import Icon from './Icon'
+import PlanReview from './PlanReview'
 
 const kg = (n: number) => `${n.toLocaleString('de-DE')} kg`
 
@@ -11,21 +13,23 @@ export default function SessionSummary({ sessionId, onClose }: { sessionId: stri
   const data = useLiveQuery(async () => {
     const session = await db.sessions.get(sessionId)
     if (!session) return null
-    const [sessions, sets, exercises, dayName] = await Promise.all([
+    const [sessions, sets, exercises, measurements, dayName] = await Promise.all([
       db.sessions.toArray(),
       db.sets.toArray(),
       db.exercises.toArray(),
+      db.measurements.toArray(),
       session.planDayId ? db.planDays.get(session.planDayId).then((d) => d?.name) : undefined,
     ])
     return {
-      summary: summarizeSession(session, sessions, sets),
+      summary: summarizeSession(session, sessions, sets, makeLoads(exercises, measurements)),
       names: new Map(exercises.map((e) => [e.id, e.name])),
+      planDayId: session.planDayId,
       title: dayName ?? 'Freies Training',
     }
   }, [sessionId])
 
   if (!data) return null
-  const { summary: s, names, title } = data
+  const { summary: s, names, title, planDayId } = data
   return (
     <section className="summary-screen">
       <div className="summary-hero">
@@ -70,12 +74,13 @@ export default function SessionSummary({ sessionId, onClose }: { sessionId: stri
               <li key={r.exerciseId}>
                 <span>{names.get(r.exerciseId)}</span>
                 <span className="muted small">{formatSet(r)}</span>
-                <span className="up small">{r.seconds !== undefined ? 'Längste Zeit' : `1RM ${kg(r.e1rm)}`}</span>
+                <span className="up small">{r.seconds !== undefined ? 'Längste Zeit' : r.e1rm === 0 ? 'Meiste Wdh.' : `1RM ${kg(r.e1rm)}`}</span>
               </li>
             ))}
           </ul>
         </div>
       )}
+      {planDayId && <PlanReview planDayId={planDayId} />}
       <button className="big-button" onClick={onClose}>
         Fertig
       </button>

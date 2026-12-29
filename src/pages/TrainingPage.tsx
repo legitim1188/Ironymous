@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { getActiveSession, startSession } from '../db/repo'
 import PlanDayList from '../components/PlanDayList'
+import PlanReview from '../components/PlanReview'
 import SessionView from '../components/SessionView'
 import SessionSummary from '../components/SessionSummary'
 import Icon from '../components/Icon'
@@ -42,6 +43,8 @@ export default function TrainingPage() {
           </>
         }
       />
+
+      <PlanReview />
 
       {lastSession && (
         <p className="muted small">Letztes Training: {new Date(lastSession.startedAt).toLocaleDateString('de-DE')}</p>

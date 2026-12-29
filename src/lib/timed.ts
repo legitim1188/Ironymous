@@ -34,7 +34,8 @@ export function formatSeconds(seconds: number): string {
 /** Ein Satz als Text: „60 kg × 8“, „45 s“ oder mit Zusatzgewicht „10 kg × 45 s“. */
 export function formatSet(s: Pick<SetEntry, 'weightKg' | 'reps' | 'seconds'>): string {
   const kg = `${s.weightKg.toLocaleString('de-DE')} kg`
-  if (s.seconds === undefined) return `${kg} × ${s.reps}`
+  // Körpergewicht ohne Zusatzgewicht: nur die Wiederholungen
+  if (s.seconds === undefined) return s.weightKg > 0 ? `${kg} × ${s.reps}` : `${s.reps} Wdh.`
   return s.weightKg > 0 ? `${kg} × ${formatSeconds(s.seconds)}` : formatSeconds(s.seconds)
 }
 

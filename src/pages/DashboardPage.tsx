@@ -5,9 +5,11 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { db } from '../db/db'
 import { listMeasurements } from '../db/repo'
 import { exerciseHistory, muscleHeatmap, personalRecords, weeklySummary } from '../lib/stats'
-import { groupBySession, suggestNext } from '../lib/coach'
+import { activeTargets, nextSuggestion } from '../lib/coach'
+import { makeLoads } from '../lib/load'
 import { formatSeconds, formatSet, isTimed } from '../lib/timed'
 import { RANGES } from '../lib/body'
+import PlanReview from '../components/PlanReview'
 import BodyCharts from '../components/BodyCharts'
 import { useChartColors } from '../lib/useChartColors'
 import { EmptyState, Skeleton } from '../ui/Skeleton'
@@ -24,32 +26,33 @@ export default function DashboardPage() {
     sets: (await db.sets.toArray()).filter((s) => !s.deleted),
     exercises: (await db.exercises.toArray()).filter((e) => !e.deleted),
     measurements: await listMeasurements(),
-    planExercises: (await db.planExercises.toArray()).filter((p) => !p.deleted),
+    plans: await db.plans.toArray(),
+    planDays: await db.planDays.toArray(),
+    planExercises: await db.planExercises.toArray(),
   }))
-  const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets, range) : []), [data, range])
+  const loads = useMemo(() => makeLoads(data?.exercises ?? [], data?.measurements ?? []), [data])
+  const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets, range, undefined, loads) : []), [data, range, loads])
   const heat = useMemo(() => (data ? muscleHeatmap(data.exercises, data.sessions, data.sets, range) : undefined), [data, range])
-  const allRecords = useMemo(() => (data ? personalRecords(data.exercises, data.sessions, data.sets) : []), [data])
+  const allRecords = useMemo(() => (data ? personalRecords(data.exercises, data.sessions, data.sets, undefined, loads) : []), [data, loads])
   const records = groupFilter ? allRecords.filter((r) => r.exercise.muscleGroup === groupFilter) : allRecords
   const groups = [...new Set(allRecords.map((r) => r.exercise.muscleGroup))]
   const suggestions = useMemo(() => {
     const map = new Map<string, string>()
     if (!data) return map
-    const done = new Set(data.sessions.map((x) => x.id))
-    for (const r of allRecords) {
-      const sets = data.sets.filter((x) => x.exerciseId === r.exercise.id && done.has(x.sessionId) && !x.warmup)
-      const target = data.planExercises.find((p) => p.exerciseId === r.exercise.id)
-      map.set(r.exercise.id, suggestNext(groupBySession(sets, 8), target, r.exercise).text)
-    }
+    const targets = activeTargets(data)
+    for (const r of allRecords) map.set(r.exercise.id, nextSuggestion(r.exercise, data, targets.get(r.exercise.id)).text)
     return map
   }, [data, allRecords])
   const [picked, setPicked] = useState<string>('')
   const exerciseId = picked || allRecords[0]?.exercise.id || ''
   const timed = isTimed(data?.exercises.find((e) => e.id === exerciseId))
+  const mode = loads.mode(exerciseId)
+  const bodyweight = data?.exercises.find((e) => e.id === exerciseId)?.equipment === 'Körpergewicht'
   const history = useMemo(() => {
     if (!data || !exerciseId) return []
     const from = weeks[0]?.start ?? 0
-    return exerciseHistory(exerciseId, data.sessions, data.sets).filter((p) => p.date >= from && (p.seconds !== undefined) === timed)
-  }, [data, exerciseId, weeks, timed])
+    return exerciseHistory(exerciseId, data.sessions, data.sets, loads).filter((p) => p.date >= from && (p.seconds !== undefined) === timed)
+  }, [data, exerciseId, weeks, timed, loads])
 
   if (!data) return <Skeleton rows={4} />
 
@@ -96,6 +99,8 @@ export default function DashboardPage() {
         <Tile label="Letztes Training" value={lastSession ? dateShort(lastSession) : '–'} />
       </div>
 
+      <PlanReview />
+
       <div className="panel">
         <h3>Trainings pro Woche</h3>
         <p className="muted small">{rangeLabel}</p>
@@ -128,8 +133,12 @@ export default function DashboardPage() {
         </div>
         <p className="muted small">
           <span className="dot" style={{ background: c.accent }} />{' '}
-          {timed ? 'Längste Haltezeit je Training' : 'Geschätztes 1RM (bester Satz je Training)'}
-          {!timed && (
+          {timed
+            ? 'Längste Haltezeit je Training'
+            : mode === 'reps'
+              ? 'Meiste Wiederholungen in einem Satz'
+              : `Geschätztes 1RM (bester Satz je Training${bodyweight ? ', mit Körpergewicht' : ''})`}
+          {mode === 'e1rm' && (
             <>
               {'  '}
               <span className="dot" style={{ background: c.second }} /> Schwerstes Gewicht
@@ -143,18 +152,20 @@ export default function DashboardPage() {
             <LineChart data={history} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid stroke={c.grid} vertical={false} />
               <XAxis dataKey="date" tickFormatter={dateShort} stroke={c.axis} fontSize={12} />
-              <YAxis stroke={c.axis} fontSize={12} domain={['auto', 'auto']} unit={timed ? ' s' : ' kg'} width={70} />
+              <YAxis stroke={c.axis} fontSize={12} domain={['auto', 'auto']} unit={timed ? ' s' : mode === 'reps' ? '' : ' kg'} width={70} />
               <Tooltip
                 contentStyle={c.tooltip}
                 labelFormatter={(v) => dateShort(Number(v))}
                 formatter={(v, name) =>
                   name === 'seconds'
                     ? [formatSeconds(Number(v)), 'Haltezeit']
-                    : [kg(Number(v)), name === 'e1rm' ? 'Geschätztes 1RM' : 'Schwerstes Gewicht']
+                    : name === 'reps'
+                      ? [String(v), 'Wiederholungen']
+                      : [kg(Number(v)), name === 'e1rm' ? 'Geschätztes 1RM' : 'Schwerstes Gewicht']
                 }
               />
-              <Line type="monotone" dataKey={timed ? 'seconds' : 'e1rm'} stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} />
-              {!timed && <Line type="monotone" dataKey="topWeight" stroke={c.second} strokeWidth={2} dot={{ r: 3 }} />}
+              <Line type="monotone" dataKey={mode} stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} />
+              {mode === 'e1rm' && <Line type="monotone" dataKey="topWeight" stroke={c.second} strokeWidth={2} dot={{ r: 3 }} />}
             </LineChart>
           </ResponsiveContainer>
         )}
@@ -203,7 +214,7 @@ export default function DashboardPage() {
             ))}
           </select>
         </div>
-        <p className="muted small">Trend: bestes 1RM (bei Übungen auf Zeit: längste Haltezeit) der letzten 4 Wochen gegenüber den 4 Wochen davor</p>
+        <p className="muted small">Trend: bestes 1RM (bei Übungen auf Zeit die Haltezeit, bei Körpergewicht ohne eingetragenes Gewicht die Wiederholungen) der letzten 4 Wochen gegenüber den 4 Wochen davor</p>
         <table className="table">
           <thead>
             <tr>
@@ -220,7 +231,7 @@ export default function DashboardPage() {
               <tr key={r.exercise.id}>
                 <td>{r.exercise.name}</td>
                 <td>{formatSet(r)}</td>
-                <td>{r.seconds !== undefined ? '–' : kg(r.e1rm)}</td>
+                <td>{r.e1rm > 0 ? kg(r.e1rm) : '–'}</td>
                 <td>{dateShort(r.date)}</td>
                 <td className={r.trendPct === undefined ? 'muted' : r.trendPct >= 0 ? 'up' : 'down'}>
                   {r.trendPct === undefined ? '–' : `${r.trendPct > 0 ? '+' : ''}${r.trendPct.toLocaleString('de-DE')} %`}

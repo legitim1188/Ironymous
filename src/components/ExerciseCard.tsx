@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet, setSession37 } from '../db/repo'
-import { increment, suggestNext } from '../lib/coach'
+import { EXTRA_STEP, increment, suggestNext } from '../lib/coach'
 import { platesPerSide, useSettings } from '../lib/settings'
 import { tick } from '../lib/feedback'
 import { showToast } from '../ui/overlay'
@@ -13,6 +13,7 @@ import { format37, is37, repsAt, REPS_37, restAfter } from '../lib/method37'
 import Stepper from './Stepper'
 import HoldTimer from './HoldTimer'
 import Icon from './Icon'
+import ExerciseNote from './ExerciseNote'
 import CoachButton from '../coach/CoachButton'
 import { exerciseTopic } from '../coach/topics'
 
@@ -31,6 +32,8 @@ interface Props {
   onSetSaved: (restSeconds: number, finished: boolean) => void
   /** Übung nur in diesem Training gegen eine andere tauschen */
   onSwap: (exercise: Exercise) => void
+  /** Supersatz: Partnerübung, sonst die nächste Übung, mit der einer möglich ist */
+  superset?: { partner?: string; candidate?: string; onLink: () => void; onUnlink: () => void }
   /** Zugeklappt: nur Name, Fortschritt und erledigte Sätze, ein Tipp klappt auf */
   collapsed?: boolean
   onExpand?: () => void
@@ -44,7 +47,7 @@ function removeSet(s: SetEntry) {
 }
 
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
-export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, onSwap, collapsed, onExpand }: Props) {
+export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, onSwap, superset, collapsed, onExpand }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const replaced = useLiveQuery(async () => (target?.replaces ? await db.exercises.get(target.replaces) : undefined), [target?.replaces])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
@@ -98,7 +101,10 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
       <article className={done ? 'card collapsed done' : 'card collapsed'} aria-label={exercise?.name}>
         <button type="button" className="card-toggle" aria-expanded="false" onClick={onExpand}>
           <span className="card-toggle-text">
-            <span className="card-toggle-name">{exercise?.name ?? '…'}</span>
+            <span className="card-toggle-name">
+              {exercise?.name ?? '…'}
+              {superset?.partner && <span className="pill superset-pill">Supersatz</span>}
+            </span>
             <span className="muted small">
               {working.length > 0
                 ? method37
@@ -145,6 +151,13 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           topic={() => exerciseTopic(sessionId, exerciseId, exercise?.name ?? 'Übung', planId)}
         />
       </header>
+      {superset?.partner && (
+        <p className="superset-line small">
+          <Icon name="link" size={16} />
+          <span>Supersatz mit {superset.partner}: ohne Pause wechseln</span>
+        </p>
+      )}
+      {exercise?.note && <ExerciseNote exercise={exercise} />}
       {replaced && <p className="muted small">Heute statt {replaced.name}</p>}
       {lastWorking && lastWorking.length > 0 && (
         <p className="muted small">
@@ -165,11 +178,25 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
             <Icon name="swap" size={16} />
             Übung tauschen
           </button>
-          {!timed && working.length === 0 && (
+          {!timed && working.length === 0 && !superset?.partner && (
             <button className="link small" onClick={() => void setSession37(sessionId, exerciseId, !method37)}>
               {method37 ? 'Heute ohne 3/7-Methode' : 'Heute mit 3/7-Methode'}
             </button>
           )}
+          {superset?.partner ? (
+            <button className="link small" onClick={superset.onUnlink}>
+              Supersatz lösen
+            </button>
+          ) : (
+            superset?.candidate &&
+            !method37 && (
+              <button className="link small" onClick={superset.onLink}>
+                <Icon name="link" size={16} />
+                Supersatz mit {superset.candidate}
+              </button>
+            )
+          )}
+          {!exercise.note && <ExerciseNote exercise={exercise} />}
         </div>
       )}
       {method37 && <Rounds37 working={working} rounds={target!.sets} />}
@@ -289,7 +316,7 @@ function EntryForm(props: {
   const [saving, setSaving] = useState(false)
 
   const step =
-    settings.weightStep === 'auto' ? increment(props.exercise?.equipment, props.exercise?.muscleGroup) || 1.25 : settings.weightStep
+    settings.weightStep === 'auto' ? increment(props.exercise?.equipment, props.exercise?.muscleGroup) || EXTRA_STEP : settings.weightStep
   // Innerhalb einer 3/7-Serie sind nur 15 s Zeit: RIR nur nach dem letzten Teilsatz, Aufwärmen nur davor
   const mini = props.index37 === undefined ? undefined : props.index37 % REPS_37.length
   const isBarbell = props.exercise?.equipment === 'Langhantel'
@@ -331,7 +358,7 @@ function EntryForm(props: {
         </ol>
       )}
       <div className="entry">
-        <Stepper label="Gewicht" unit="kg" value={weight} step={step} onChange={setWeight} />
+        <Stepper label={props.exercise?.equipment === 'Körpergewicht' ? 'Zusatz kg' : 'Gewicht'} unit="kg" value={weight} step={step} onChange={setWeight} />
         {props.timed ? (
           <Stepper label="Sekunden" value={seconds} step={5} min={1} onChange={setSeconds} />
         ) : (

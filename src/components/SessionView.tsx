@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, startSession, swapExerciseInSession, undoSwap } from '../db/repo'
+import { addExerciseToSession, finishSession, getPlanExercises, getSessionSets, setSessionSuperset, startSession, swapExerciseInSession, undoSwap } from '../db/repo'
 import type { Exercise, Session } from '../db/types'
 import ExerciseCard from './ExerciseCard'
 import ExercisePicker from './ExercisePicker'
@@ -13,9 +13,13 @@ import { confirmDialog, showToast } from '../ui/overlay'
 import { unlockAudio } from '../lib/feedback'
 import { useSettings } from '../lib/settings'
 import { is37, REPS_37 } from '../lib/method37'
+import { afterSupersetSet, partnerOf } from '../lib/superset'
 import { useWakeLock } from '../lib/useWakeLock'
 import CoachButton from '../coach/CoachButton'
 import { trainingTopic } from '../coach/topics'
+
+/** So lange ohne neuen Satz: nachfragen, ob das Beenden vergessen wurde */
+const STALE_MS = 3 * 3_600_000
 
 export default function SessionView({ session, onFinished }: { session: Session; onFinished: (id: string) => void }) {
   const loadedSets = useLiveQuery(() => getSessionSets(session.id), [session.id])
@@ -40,6 +44,16 @@ export default function SessionView({ session, onFinished }: { session: Session;
   const { keepAwake } = useSettings()
   useWakeLock(keepAwake)
 
+  // Beim Zurückkehren in die App neu prüfen, ob das Training vergessen wurde
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  useEffect(() => {
+    const update = () => setNowMs(Date.now())
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  const lastActivity = Math.max(session.startedAt, ...sets.map((s) => s.createdAt))
+  const stale = loadedSets !== undefined && nowMs - lastActivity > STALE_MS
+
   const started = new Date(session.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
   const working = sets.filter((s) => !s.warmup).length
   // Auch Sätze zeigen, deren Übung nicht mehr in der Liste steht (z. B. „Rückgängig“ nach einem Tausch)
@@ -51,8 +65,48 @@ export default function SessionView({ session, onFinished }: { session: Session;
   const doneOf = (id: string) => sets.filter((s) => s.exerciseId === id && !s.warmup).length
   const isDone = (id: string) => plannedOf(id) > 0 && doneOf(id) >= plannedOf(id)
   const active = chosen && exerciseIds.includes(chosen) ? chosen : exerciseIds.find((id) => !isDone(id))
+  const names = useLiveQuery(
+    async () => new Map((await db.exercises.bulkGet(exerciseIds)).filter((e) => !!e).map((e) => [e.id, e.name])),
+    [exerciseIds.join()],
+  )
+  const planOf = (id: string) => targets?.find((t) => t.exerciseId === id)
+  /** Nächste Übung, mit der ein Supersatz möglich ist: noch offen, ohne Partner, ohne 3/7-Methode */
+  const candidateFor = (id: string) =>
+    exerciseIds
+      .slice(exerciseIds.indexOf(id) + 1)
+      .find((x) => !isDone(x) && !partnerOf(session.supersets, x) && !is37(planOf(x)))
+
+  function setSaved(id: string, seconds: number, finished: boolean) {
+    unlockAudio()
+    const partner = partnerOf(session.supersets, id)
+    if (partner && exerciseIds.includes(partner)) {
+      const step = afterSupersetSet(
+        { id, done: doneOf(id) + 1, planned: plannedOf(id) },
+        { id: partner, done: doneOf(partner), planned: plannedOf(partner) },
+        exerciseIds,
+      )
+      setRest(step.rest ? { startedAt: Date.now(), seconds: Math.max(seconds, planOf(partner)?.restSeconds ?? 0) } : null)
+      setChosen(step.next)
+      return
+    }
+    setRest({ startedAt: Date.now(), seconds })
+    // Übung fertig: die nächste offene klappt auf
+    if (finished) setChosen(null)
+  }
+
   const plannedTotal = exerciseIds.reduce((n, id) => n + plannedOf(id), 0)
   const doneTotal = exerciseIds.reduce((n, id) => n + Math.min(doneOf(id), plannedOf(id)), 0)
+
+  function supersetProps(id: string) {
+    const partner = partnerOf(session.supersets, id)
+    const candidate = is37(planOf(id)) ? undefined : candidateFor(id)
+    return {
+      partner: partner && names?.get(partner),
+      candidate: candidate && names?.get(candidate),
+      onLink: () => candidate && void setSessionSuperset(session.id, id, candidate),
+      onUnlink: () => void setSessionSuperset(session.id, id),
+    }
+  }
 
   async function finish() {
     const ok = await confirmDialog({
@@ -128,6 +182,17 @@ export default function SessionView({ session, onFinished }: { session: Session;
         </div>
       )}
 
+      {stale && (
+        <div className="card stale" role="status">
+          <p>
+            {sets.length > 0
+              ? `Der letzte Satz war am ${new Date(lastActivity).toLocaleString('de-DE', { weekday: 'long', hour: '2-digit', minute: '2-digit' })} Uhr. Hast du vergessen, das Training zu beenden? Es endet dann mit diesem Satz.`
+              : 'Dieses Training läuft schon länger und hat noch keinen Satz.'}
+          </p>
+          <button onClick={finish}>Training beenden</button>
+        </div>
+      )}
+
       {rest && (
         <RestTimer
           startedAt={rest.startedAt}
@@ -154,12 +219,8 @@ export default function SessionView({ session, onFinished }: { session: Session;
           onHoldStart={() => setRest(null)}
           collapsed={id !== active}
           onExpand={() => setChosen(id)}
-          onSetSaved={(seconds, finished) => {
-            unlockAudio()
-            setRest({ startedAt: Date.now(), seconds })
-            // Übung fertig: die nächste offene klappt auf
-            if (finished) setChosen(null)
-          }}
+          superset={supersetProps(id)}
+          onSetSaved={(seconds, finished) => setSaved(id, seconds, finished)}
         />
       ))}
 
