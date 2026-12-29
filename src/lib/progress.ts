@@ -8,8 +8,8 @@ export function estimateOneRepMax(weightKg: number, reps: number): number {
 }
 
 /** Trainingsvolumen (Gewicht × Wdh), Aufwärmsätze zählen nicht. */
-export function volume(sets: Pick<SetEntry, 'weightKg' | 'reps' | 'warmup'>[]): number {
-  return round1(sets.filter((s) => !s.warmup).reduce((sum, s) => sum + s.weightKg * s.reps, 0))
+export function volume<T extends Pick<SetEntry, 'weightKg' | 'reps' | 'warmup'>>(sets: T[], kg: (s: T) => number = (s) => s.weightKg): number {
+  return round1(sets.filter((s) => !s.warmup).reduce((sum, s) => sum + kg(s) * s.reps, 0))
 }
 
 /** Bester Satz nach geschätztem 1RM. */

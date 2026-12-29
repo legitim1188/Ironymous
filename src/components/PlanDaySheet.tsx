@@ -102,6 +102,13 @@ export default function PlanDaySheet({
                     {exercise && `${exercise.muscleGroup} · ${exercise.equipment} · `}
                     {target.restSeconds} s Pause
                   </span>
+                  {target.superset && (
+                    <span className="superset-line small">
+                      <Icon name="link" size={16} />
+                      Supersatz mit {items.find((x) => x.target.superset === target.superset && x.target !== target)?.exercise?.name}
+                    </span>
+                  )}
+                  {exercise?.note && <span className="small">Notiz: {exercise.note}</span>}
                   {last.length > 0 && (
                     <span className="muted small">
                       Letztes Mal: {last.every((s) => s.scheme === '3-7') ? format37(last) : compactSets(last)}

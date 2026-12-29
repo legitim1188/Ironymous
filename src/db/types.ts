@@ -33,6 +33,8 @@ export interface Exercise extends SyncFields {
   custom: 0 | 1
   /** 1 = Übung auf Zeit (Sekunden statt Wiederholungen). Leer = Standard des Katalogs, siehe lib/timed.ts */
   timed?: 0 | 1
+  /** Eigene Notiz, z. B. „Sitz Stufe 4“. Erscheint bei jedem Training mit dieser Übung, geht nicht an den KI-Coach. */
+  note?: string
 }
 
 export type PlanGoal = 'Kraft' | 'Muskelaufbau' | 'Allgemein'
@@ -77,6 +79,8 @@ export interface ExerciseTarget {
   /** Übungen auf Zeit: Haltezeit in Sekunden statt repMin/repMax */
   secMin?: number
   secMax?: number
+  /** Gleiche Kennung bei zwei Übungen eines Tages = Supersatz (siehe lib/superset.ts) */
+  superset?: string
   /** Nur im Training: Übung laut Plan, die heute durch diese ersetzt wurde */
   replaces?: string
 }
@@ -100,6 +104,8 @@ export interface Session extends SyncFields {
    * damit weder das laufende noch alte Trainings. Fehlt bei älteren Trainings.
    */
   targets?: ExerciseTarget[]
+  /** Supersätze in diesem Training: Paare von Übungs-IDs */
+  supersets?: [string, string][]
   /** 1 = Training in einer Deload-Woche (zählt nicht für die Progression) */
   deload?: 0 | 1
 }

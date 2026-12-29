@@ -17,12 +17,14 @@ import {
   reorderPlanExercises,
   restorePlanItem,
   setPlanScheme,
+  setPlanSuperset,
   updatePlan,
   updatePlanExercise,
 } from '../db/repo'
 import type { Exercise, Plan, PlanDay, PlanExercise, PlanGoal, SetScheme } from '../db/types'
 import { blockWeek, GOAL_DEFAULTS, GOAL_HINT, mondayOf } from '../lib/plan'
 import { isTimed, secondsRange } from '../lib/timed'
+import { supersetPairs } from '../lib/superset'
 import { is37, MINI_REST_SECONDS, REPS_37 } from '../lib/method37'
 import ExercisePicker from '../components/ExercisePicker'
 import Icon from '../components/Icon'
@@ -303,6 +305,16 @@ function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string
     return new Map(all.map((e) => [e.id, e]))
   })
   const [picking, setPicking] = useState(false)
+  const paired = new Set(supersetPairs(items ?? []).flat())
+  /** Partner im Supersatz, sonst die nächste Übung, wenn sie frei ist */
+  const supersetOf = (pe: PlanExercise) => {
+    const list = items ?? []
+    const partner = paired.has(pe.exerciseId) ? list.find((x) => x.id !== pe.id && x.superset === pe.superset) : undefined
+    const next = list[list.findIndex((x) => x.id === pe.id) + 1]
+    const free = !partner && !is37(pe) && next && !is37(next) && !paired.has(next.exerciseId) ? next : undefined
+    const nameOf = (x?: PlanExercise) => x && exercises?.get(x.exerciseId)?.name
+    return { partner: nameOf(partner), candidate: nameOf(free), candidateId: free?.id }
+  }
 
   return (
     <div className="day">
@@ -329,7 +341,7 @@ function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string
           label={(pe) => exercises?.get(pe.exerciseId)?.name ?? 'Übung'}
           onReorder={(ids) => void reorderPlanExercises(ids)}
         >
-          {(pe, c) => <PlanExerciseRow pe={pe} exercise={exercises?.get(pe.exerciseId)} controls={c} />}
+          {(pe, c) => <PlanExerciseRow pe={pe} exercise={exercises?.get(pe.exerciseId)} superset={supersetOf(pe)} controls={c} />}
         </Sortable>
       ) : (
         <p className="muted small">Noch keine Übungen an diesem Tag.</p>
@@ -351,7 +363,17 @@ function DayEditor({ day, planName, controls }: { day: PlanDay; planName: string
   )
 }
 
-function PlanExerciseRow({ pe, exercise, controls }: { pe: PlanExercise; exercise?: Exercise; controls: ReactNode }) {
+function PlanExerciseRow({
+  pe,
+  exercise,
+  superset,
+  controls,
+}: {
+  pe: PlanExercise
+  exercise?: Exercise
+  superset: { partner?: string; candidate?: string; candidateId?: string }
+  controls: ReactNode
+}) {
   const name = exercise?.name ?? '…'
   const timed = isTimed(exercise)
   const range = secondsRange(pe)
@@ -385,6 +407,22 @@ function PlanExerciseRow({ pe, exercise, controls }: { pe: PlanExercise; exercis
           <span className="muted small">
             auf Zeit · {range.min === range.max ? range.min : `${range.min}–${range.max}`} s halten
           </span>
+        )}
+        {superset.partner ? (
+          <span className="superset-line small">
+            <Icon name="link" size={16} />
+            <span>Supersatz mit {superset.partner}</span>
+            <button className="link small" aria-label={`Supersatz von ${name} lösen`} onClick={() => void setPlanSuperset(pe.id)}>
+              Lösen
+            </button>
+          </span>
+        ) : (
+          superset.candidate && (
+            <button className="link small superset-add" onClick={() => void setPlanSuperset(pe.id, superset.candidateId)}>
+              <Icon name="link" size={16} />
+              <span>Supersatz mit {superset.candidate}</span>
+            </button>
+          )
         )}
       </span>
       <span className="plan-row-fields">

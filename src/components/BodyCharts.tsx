@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import type { Exercise, Measurement, Session, SetEntry } from '../db/types'
 import { bodyTimeline, change, RANGES, type BodyPoint, type TrainingWeek } from '../lib/body'
 import { exerciseHistory, personalRecords } from '../lib/stats'
+import { makeLoads } from '../lib/load'
 import { formatSeconds, isTimed } from '../lib/timed'
 import { useChartColors } from '../lib/useChartColors'
 
@@ -26,19 +27,21 @@ export default function BodyCharts({ measurements, sessions, sets, exercises, we
   const c = useChartColors()
   /** 'volume', 'sessions' oder die ID einer Übung */
   const [metric, setMetric] = useState('volume')
+  const loads = useMemo(() => makeLoads(exercises, measurements), [exercises, measurements])
   const { from, to, points, training } = useMemo(
-    () => bodyTimeline(measurements, sessions, sets, weeks),
-    [measurements, sessions, sets, weeks],
+    () => bodyTimeline(measurements, sessions, sets, weeks, undefined, loads),
+    [measurements, sessions, sets, weeks, loads],
   )
   const trained = useMemo(() => personalRecords(exercises, sessions, sets).map((r) => r.exercise), [exercises, sessions, sets])
   const exercise = trained.find((e) => e.id === metric)
   const timed = isTimed(exercise)
+  const mode = loads.mode(metric)
   const strength = useMemo(
     () =>
       exercise
-        ? exerciseHistory(exercise.id, sessions, sets).filter((p) => p.date >= from && p.date < to && (p.seconds !== undefined) === timed)
+        ? exerciseHistory(exercise.id, sessions, sets, loads).filter((p) => p.date >= from && p.date < to && (p.seconds !== undefined) === timed)
         : [],
-    [exercise, sessions, sets, from, to, timed],
+    [exercise, sessions, sets, from, to, timed, loads],
   )
   const bars = metric === 'sessions' ? 'sessions' : 'volume'
   const rangeLabel = RANGES.find((r) => r.weeks === weeks)?.label ?? ''
@@ -129,7 +132,7 @@ export default function BodyCharts({ measurements, sessions, sets, exercises, we
             <optgroup label="Kraft je Übung">
               {trained.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name} ({isTimed(e) ? 'Haltezeit in s' : '1RM in kg'})
+                  {e.name} ({{ seconds: 'Haltezeit in s', reps: 'Wiederholungen', e1rm: '1RM in kg' }[loads.mode(e.id)]})
                 </option>
               ))}
             </optgroup>
@@ -171,9 +174,9 @@ export default function BodyCharts({ measurements, sessions, sets, exercises, we
             <Tooltip
               contentStyle={c.tooltip}
               labelFormatter={(v) => dateShort(Number(v))}
-              formatter={(v) => (timed ? [formatSeconds(Number(v)), 'Haltezeit'] : [`${num(Number(v))} kg`, 'Geschätztes 1RM'])}
+              formatter={(v) => (timed ? [formatSeconds(Number(v)), 'Haltezeit'] : mode === 'reps' ? [String(v), 'Wiederholungen'] : [`${num(Number(v))} kg`, 'Geschätztes 1RM'])}
             />
-            <Line type="monotone" dataKey={timed ? 'seconds' : 'e1rm'} stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+            <Line type="monotone" dataKey={mode} stroke={c.accent} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       )}

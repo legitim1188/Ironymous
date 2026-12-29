@@ -1,5 +1,5 @@
 import type { Exercise, Session, SetEntry } from '../db/types'
-import { estimateOneRepMax } from './progress'
+import { PLAIN_LOADS, type Loads } from './load'
 import { isTimed } from './timed'
 
 const DAY = 86_400_000
@@ -13,7 +13,7 @@ export function weekStart(ms: number): number {
 }
 
 /** Anzahl Trainings und Volumen je Woche, die letzten `weeks` Wochen inklusive der aktuellen. */
-export function weeklySummary(sessions: Session[], sets: SetEntry[], weeks = 12, now = Date.now()) {
+export function weeklySummary(sessions: Session[], sets: SetEntry[], weeks = 12, now = Date.now(), loads: Loads = PLAIN_LOADS) {
   const current = weekStart(now)
   const buckets = Array.from({ length: weeks }, (_, i) => {
     const start = current - (weeks - 1 - i) * 7 * DAY
@@ -30,7 +30,7 @@ export function weeklySummary(sessions: Session[], sets: SetEntry[], weeks = 12,
   for (const set of sets) {
     if (set.deleted || set.warmup) continue
     const i = sessionWeek.get(set.sessionId)
-    if (i !== undefined && i >= 0) buckets[i].volume += set.weightKg * set.reps
+    if (i !== undefined && i >= 0) buckets[i].volume += loads.kg(set) * set.reps
   }
   return buckets.map((b) => ({ ...b, volume: Math.round(b.volume) }))
 }
@@ -41,6 +41,8 @@ export interface ExercisePoint {
   /** bestes geschätztes 1RM der Einheit */
   e1rm: number
   topWeight: number
+  /** meiste Wiederholungen in einem Satz */
+  reps: number
   /** längste Haltezeit der Einheit, nur bei Übungen auf Zeit */
   seconds?: number
   volume: number
@@ -48,7 +50,7 @@ export interface ExercisePoint {
 }
 
 /** Verlauf einer Übung, eine Zeile pro Training, älteste zuerst. */
-export function exerciseHistory(exerciseId: string, sessions: Session[], sets: SetEntry[]): ExercisePoint[] {
+export function exerciseHistory(exerciseId: string, sessions: Session[], sets: SetEntry[], loads: Loads = PLAIN_LOADS): ExercisePoint[] {
   const started = new Map(sessions.filter((s) => !s.deleted).map((s) => [s.id, s.startedAt]))
   const bySession = new Map<string, SetEntry[]>()
   for (const s of sets) {
@@ -61,10 +63,11 @@ export function exerciseHistory(exerciseId: string, sessions: Session[], sets: S
     .map(([sessionId, list]) => ({
       sessionId,
       date: started.get(sessionId)!,
-      e1rm: Math.max(...list.map((s) => estimateOneRepMax(s.weightKg, s.reps))),
-      topWeight: Math.max(...list.map((s) => s.weightKg)),
+      e1rm: Math.max(...list.map(loads.e1rm)),
+      topWeight: Math.max(...list.map(loads.kg)),
+      reps: Math.max(...list.map((s) => s.reps)),
       ...(list.some((s) => s.seconds !== undefined) ? { seconds: Math.max(...list.map((s) => s.seconds ?? 0)) } : {}),
-      volume: Math.round(list.reduce((sum, s) => sum + s.weightKg * s.reps, 0)),
+      volume: Math.round(list.reduce((sum, s) => sum + loads.kg(s) * s.reps, 0)),
       sets: list.length,
     }))
     .sort((a, b) => a.date - b.date)
@@ -72,6 +75,7 @@ export function exerciseHistory(exerciseId: string, sessions: Session[], sets: S
 
 export interface PersonalRecord {
   exercise: Exercise
+  /** 0, wenn nur Wiederholungen zählen (Körpergewicht unbekannt) */
   e1rm: number
   weightKg: number
   reps: number
@@ -83,27 +87,29 @@ export interface PersonalRecord {
 }
 
 /** Bestwerte je Übung mit Trend, sortiert nach zuletzt trainiert. */
-export function personalRecords(exercises: Exercise[], sessions: Session[], sets: SetEntry[], now = Date.now()) {
+export function personalRecords(exercises: Exercise[], sessions: Session[], sets: SetEntry[], now = Date.now(), loads: Loads = PLAIN_LOADS) {
   const started = new Map(sessions.filter((s) => !s.deleted).map((s) => [s.id, s.startedAt]))
   const result: (PersonalRecord & { lastDate: number })[] = []
   for (const ex of exercises) {
     const timed = isTimed(ex)
-    const score = (s: SetEntry) => (timed ? (s.seconds ?? 0) : estimateOneRepMax(s.weightKg, s.reps))
+    const score = (s: SetEntry) => (timed ? (s.seconds ?? 0) : loads.score(s))
     // Sätze der jeweils anderen Art (vor dem Umstellen der Übung) sind nicht vergleichbar
     const list = sets.filter(
       (s) => !s.deleted && !s.warmup && s.exerciseId === ex.id && started.has(s.sessionId) && (s.seconds !== undefined) === timed,
     )
     if (!list.length) continue
+    const byReps = loads.mode(ex.id) === 'reps' && list.every((s) => s.weightKg === 0)
     const best = list.reduce((a, b) => (score(b) > score(a) ? b : a))
     const window = (from: number, to: number) => {
       const xs = list.filter((s) => started.get(s.sessionId)! >= from && started.get(s.sessionId)! < to)
-      return xs.length ? Math.max(...xs.map(score)) : undefined
+      // Zählen nur Wiederholungen, ist auch der Trend in Wiederholungen
+      return xs.length ? Math.max(...xs.map((s) => (byReps ? s.reps : score(s)))) : undefined
     }
     const recent = window(now - 28 * DAY, now + DAY)
     const before = window(now - 56 * DAY, now - 28 * DAY)
     result.push({
       exercise: ex,
-      e1rm: estimateOneRepMax(best.weightKg, best.reps),
+      e1rm: loads.mode(ex.id) === 'reps' ? 0 : loads.e1rm(best),
       weightKg: best.weightKg,
       reps: best.reps,
       ...(timed ? { seconds: best.seconds } : {}),

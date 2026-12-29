@@ -1,5 +1,6 @@
 import { DEFAULTS_37, is37, MINI_REST_SECONDS, REPS_37 } from './method37'
 import type { ExerciseTarget, Plan, PlanDay, PlanExercise, PlanGoal, Session } from '../db/types'
+import { supersetPairs } from './superset'
 import { secondsRange } from './timed'
 
 const WEEK = 7 * 86_400_000
@@ -68,8 +69,12 @@ export function snapshotTargets(items: PlanExercise[], deload = false): Exercise
     if (pe.rirTarget !== undefined) t.rirTarget = pe.rirTarget
     if (pe.secMin !== undefined) t.secMin = pe.secMin
     if (pe.secMax !== undefined) t.secMax = pe.secMax
+    if (pe.superset) t.superset = pe.superset
     out.push(t)
   }
+  // Nur vollständige Paare übernehmen
+  const paired = new Set(supersetPairs(out).flat())
+  for (const t of out) if (!paired.has(t.exerciseId)) delete t.superset
   return out
 }
 
@@ -122,13 +127,15 @@ export function describeTarget(
 
 /** Grobe Dauer in Minuten, auf 5 gerundet: je Satz die Ausführung (3 s pro Wdh. oder die Haltezeit) plus Pause. */
 export function estimateMinutes(targets: ExerciseTarget[], isTimedTarget: (t: ExerciseTarget) => boolean = () => false): number {
+  // Im Supersatz gibt es nur nach der zweiten Übung Pause
+  const noRest = new Set(supersetPairs(targets).map(([first]) => first))
   const seconds = targets.reduce((sum, t) => {
     const work = isTimedTarget(t)
       ? secondsRange(t).max
       : is37(t)
         ? REPS_37.reduce((n, r) => n + r * 3, 0) + (REPS_37.length - 1) * MINI_REST_SECONDS
         : t.repMax * 3
-    return sum + t.sets * (work + t.restSeconds)
+    return sum + t.sets * (work + (noRest.has(t.exerciseId) ? 0 : t.restSeconds))
   }, 0)
   return Math.max(5, Math.round(seconds / 300) * 5)
 }

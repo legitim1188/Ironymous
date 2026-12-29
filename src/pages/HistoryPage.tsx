@@ -10,6 +10,9 @@ import type { Exercise, Session, SetEntry } from '../db/types'
 import { volume } from '../lib/progress'
 import Icon from '../components/Icon'
 import { describeTarget } from '../lib/plan'
+import { makeLoads } from '../lib/load'
+import { sessionMinutes } from '../lib/summary'
+import { AddPastExercise, AddPastSetButton, PastSessionForm } from '../components/PastSession'
 import { isTimed } from '../lib/timed'
 
 const fmtDate = (ms: number) =>
@@ -51,14 +54,48 @@ function TrainingHistory() {
     const sets = (await db.sets.toArray()).filter((s) => !s.deleted)
     const days = new Map((await db.planDays.toArray()).map((d) => [d.id, d.name]))
     const exercises = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
-    return { sessions, sets, days, exercises }
+    const loads = makeLoads([...exercises.values()], await db.measurements.toArray())
+    return { sessions, sets, days, exercises, loads }
   })
   const [open, setOpen] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  /** Nachgetragenes Training, das noch keinen Satz hat und deshalb noch nicht gespeichert ist */
+  const [draft, setDraft] = useState<Session | null>(null)
+  /** Training, in dem Sätze und Übungen ergänzt werden */
+  const [editing, setEditing] = useState<string | null>(null)
   if (!data) return <Skeleton rows={5} title={false} />
 
+  const openDraft = draft && !data.sessions.some((s) => s.id === draft.id) ? draft : null
   return (
     <>
-      {data.sessions.length === 0 && (
+      {adding ? (
+        <PastSessionForm
+          onCancel={() => setAdding(false)}
+          onDraft={(s) => {
+            setAdding(false)
+            setDraft(s)
+            setOpen(s.id)
+            setEditing(s.id)
+          }}
+        />
+      ) : (
+        !openDraft && (
+          <button className="secondary add-session" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={18} /> Training nachtragen
+          </button>
+        )
+      )}
+      {openDraft && (
+        <article className="card">
+          <div className="card-head">
+            <h3>{(openDraft.planDayId && data.days.get(openDraft.planDayId)) || 'Freies Training'}</h3>
+            <span className="muted small">{fmtDate(openDraft.startedAt)}</span>
+          </div>
+          <p className="muted small">Wird gespeichert, sobald du den ersten Satz einträgst.</p>
+          <SessionDetail session={openDraft} sets={[]} exercises={data.exercises} editing onDraft={setDraft} onDiscard={() => setDraft(null)} />
+        </article>
+      )}
+      {data.sessions.length === 0 && !openDraft && !adding && (
         <EmptyState icon="history" title="Noch keine Trainings">
           Sobald du ein Training beendest, erscheint es hier. Du kannst Sätze nachträglich korrigieren.{' '}
           <Link to="/training">Training starten</Link>
@@ -66,7 +103,6 @@ function TrainingHistory() {
       )}
       {data.sessions.map((s) => {
         const sets = data.sets.filter((x) => x.sessionId === s.id)
-        const minutes = s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0
         return (
           <article key={s.id} className="card">
             <button
@@ -82,11 +118,19 @@ function TrainingHistory() {
                 <span className="muted small">{fmtDate(s.startedAt)}</span>
               </span>
               <span className="row-toggle-meta muted small">
-                {sets.length} Sätze · {volume(sets).toLocaleString('de-DE')} kg · {minutes} min
+                {sets.length} Sätze · {volume(sets, data.loads.kg).toLocaleString('de-DE')} kg · {sessionMinutes(s, sets)} min
               </span>
               <Icon name="chevron" size={20} />
             </button>
-            {open === s.id && <SessionDetail session={s} sets={sets} exercises={data.exercises} />}
+            {open === s.id && (
+              <SessionDetail
+                session={s}
+                sets={sets}
+                exercises={data.exercises}
+                editing={editing === s.id}
+                onEdit={() => setEditing(editing === s.id ? null : s.id)}
+              />
+            )}
           </article>
         )
       })}
@@ -94,9 +138,27 @@ function TrainingHistory() {
   )
 }
 
-function SessionDetail({ session, sets, exercises }: { session: Session; sets: SetEntry[]; exercises: Map<string, Exercise> }) {
+function SessionDetail({
+  session,
+  sets,
+  exercises,
+  editing,
+  onEdit,
+  onDraft,
+  onDiscard,
+}: {
+  session: Session
+  sets: SetEntry[]
+  exercises: Map<string, Exercise>
+  /** Sätze und Übungen ergänzen; zeigt auch Übungen ohne Satz */
+  editing: boolean
+  onEdit?: () => void
+  /** Nur bei einem Entwurf, der noch nicht gespeichert ist */
+  onDraft?: (s: Session) => void
+  onDiscard?: () => void
+}) {
   const order = [...new Set([...session.exerciseIds, ...sets.map((s) => s.exerciseId)])].filter((id) =>
-    sets.some((s) => s.exerciseId === id),
+    editing || sets.some((s) => s.exerciseId === id),
   )
   return (
     <div className="detail">
@@ -117,9 +179,25 @@ function SessionDetail({ session, sets, exercises }: { session: Session; sets: S
                 ))}
             </tbody>
           </table>
+          {editing && exercises.has(exId) && (
+            <AddPastSetButton session={session} exercise={exercises.get(exId)!} sets={sets.filter((s) => s.exerciseId === exId)} />
+          )}
         </div>
       ))}
-      <button
+      <div className="detail-actions">
+        {editing && <AddPastExercise session={session} exclude={order} onDraft={onDraft} />}
+        {onEdit && (
+          <button className="secondary" onClick={onEdit}>
+            {editing ? 'Fertig' : 'Sätze ergänzen'}
+          </button>
+        )}
+        {onDiscard && (
+          <button className="secondary" onClick={onDiscard}>
+            Verwerfen
+          </button>
+        )}
+      </div>
+      {!onDraft && <button
         className="danger"
         onClick={async () => {
           const ok = await confirmDialog({
@@ -132,7 +210,7 @@ function SessionDetail({ session, sets, exercises }: { session: Session; sets: S
         }}
       >
         Training löschen
-      </button>
+      </button>}
     </div>
   )
 }

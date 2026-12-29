@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, newId } from '../db/db'
 import type { Equipment, Exercise, MuscleGroup } from '../db/types'
 import { isHoldName, isTimed } from '../lib/timed'
+import { updateCustomExercise } from '../db/repo'
+import ExerciseNote from '../components/ExerciseNote'
 import Icon from '../components/Icon'
 import { showToast } from '../ui/overlay'
 
@@ -35,6 +37,8 @@ export default function ExercisesPage() {
     setName('')
     setTimed(null)
   }
+
+  const [editing, setEditing] = useState<string | null>(null)
 
   async function toggleTimed(e: Exercise) {
     const next = isTimed(e) ? 0 : 1
@@ -77,8 +81,11 @@ export default function ExercisesPage() {
             <h2>{g}</h2>
             <ul className="list">
               {list.map((e) => (
-                <li key={e.id}>
-                  <span>{e.name}</span>
+                <li key={e.id} className="exercise-row">
+                  <span>
+                    {e.name}
+                    <ExerciseNote exercise={e} />
+                  </span>
                   <span className="muted">{e.equipment}</span>
                   <button
                     className={isTimed(e) ? 'mode-toggle timed' : 'mode-toggle'}
@@ -89,10 +96,16 @@ export default function ExercisesPage() {
                     {isTimed(e) ? 'Zeit' : 'Wdh.'}
                   </button>
                   {e.custom ? (
+                    <button className="icon-button neutral" aria-label={`${e.name} bearbeiten`} aria-expanded={editing === e.id} onClick={() => setEditing(editing === e.id ? null : e.id)}>
+                      <Icon name="edit" size={18} />
+                    </button>
+                  ) : null}
+                  {e.custom ? (
                     <button className="icon-button" aria-label={`${e.name} entfernen`} onClick={() => remove(e.id)}>
                       <Icon name="x" size={18} />
                     </button>
                   ) : null}
+                  {editing === e.id && <EditExercise exercise={e} onClose={() => setEditing(null)} />}
                 </li>
               ))}
             </ul>
@@ -100,5 +113,48 @@ export default function ExercisesPage() {
         )
       })}
     </section>
+  )
+}
+
+function EditExercise({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
+  const [name, setName] = useState(exercise.name)
+  const [group, setGroup] = useState(exercise.muscleGroup)
+  const [equipment, setEquipment] = useState(exercise.equipment)
+  const [error, setError] = useState('')
+  return (
+    <form
+      className="row-form edit-exercise"
+      onSubmit={async (ev) => {
+        ev.preventDefault()
+        try {
+          await updateCustomExercise(exercise.id, { name, muscleGroup: group, equipment })
+          showToast('Übung geändert')
+          onClose()
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Speichern hat nicht geklappt.')
+        }
+      }}
+    >
+      <input autoFocus aria-label="Neuer Name" value={name} onChange={(e) => setName(e.target.value)} />
+      <select aria-label="Neue Muskelgruppe" value={group} onChange={(e) => setGroup(e.target.value as MuscleGroup)}>
+        {GROUPS.map((g) => (
+          <option key={g}>{g}</option>
+        ))}
+      </select>
+      <select aria-label="Neues Gerät" value={equipment} onChange={(e) => setEquipment(e.target.value as Equipment)}>
+        {EQUIPMENT.map((g) => (
+          <option key={g}>{g}</option>
+        ))}
+      </select>
+      <button type="submit">Speichern</button>
+      <button type="button" className="secondary" onClick={onClose}>
+        Abbrechen
+      </button>
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
   )
 }

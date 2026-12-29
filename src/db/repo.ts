@@ -1,9 +1,11 @@
 import { db as defaultDb, newId, type IronymousDB } from './db'
 import { groupBySession } from '../lib/coach'
 import { blockWeek, GOAL_DEFAULTS, snapshotTargets, transferTarget } from '../lib/plan'
+import { effectiveEnd } from '../lib/summary'
+import { partnerOf, replaceInPairs, supersetPairs } from '../lib/superset'
 import { DEFAULTS_37, is37, REPS_37 } from '../lib/method37'
 import { isTimed } from '../lib/timed'
-import type { ExerciseTarget, Measurement, Plan, PlanDay, PlanExercise, Session, SetEntry, SetScheme } from './types'
+import type { Exercise, ExerciseTarget, Measurement, Plan, PlanDay, PlanExercise, Session, SetEntry, SetScheme } from './types'
 
 const now = () => Date.now()
 const alive = <T extends { deleted: 0 | 1 }>(rows: T[]) => rows.filter((r) => r.deleted === 0)
@@ -14,6 +16,23 @@ const alive = <T extends { deleted: 0 | 1 }>(rows: T[]) => rows.filter((r) => r.
 export async function getActiveSession(db: IronymousDB = defaultDb): Promise<Session | undefined> {
   const open = alive(await db.sessions.filter((s) => !s.endedAt).toArray())
   return open.sort((a, b) => b.startedAt - a.startedAt)[0]
+}
+
+/** Felder eines Trainings, die aus dem Plantag kommen: Sollwerte-Kopie, Übungen, Supersätze, Deload. */
+async function planPart(planDayId: string, startedAt: number, db: IronymousDB): Promise<Partial<Session>> {
+  const day = await db.planDays.get(planDayId)
+  const plan = day ? await db.plans.get(day.planId) : undefined
+  const deload = plan ? (blockWeek(plan, startedAt)?.deload ?? false) : false
+  const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
+  const supersets = supersetPairs(targets)
+  return {
+    planDayId,
+    planId: day?.planId,
+    targets,
+    exerciseIds: targets.map((t) => t.exerciseId),
+    ...(supersets.length > 0 ? { supersets } : {}),
+    ...(deload ? { deload: 1 as const } : {}),
+  }
 }
 
 /**
@@ -39,19 +58,13 @@ export async function startSession(planDayId?: string, db: IronymousDB = default
       updatedAt: now(),
       deleted: 0,
     }
-    if (planDayId) {
-      const day = await db.planDays.get(planDayId)
-      const plan = day ? await db.plans.get(day.planId) : undefined
-      const deload = plan ? (blockWeek(plan, session.startedAt)?.deload ?? false) : false
-      const targets = snapshotTargets(await getPlanExercises(planDayId, db), deload)
-      Object.assign(session, { planDayId, planId: day?.planId, targets, exerciseIds: targets.map((t) => t.exerciseId) })
-      if (deload) session.deload = 1
-    }
+    if (planDayId) Object.assign(session, await planPart(planDayId, session.startedAt, db))
     await db.sessions.add(session)
     return session
   })
 }
 
+/** Beendet ein Training. Liegt der letzte Satz lange zurück (Beenden vergessen), endet es mit diesem Satz. */
 export async function finishSession(sessionId: string, db: IronymousDB = defaultDb): Promise<void> {
   const sets = await getSessionSets(sessionId, db)
   if (sets.length === 0) {
@@ -59,7 +72,48 @@ export async function finishSession(sessionId: string, db: IronymousDB = default
     await db.sessions.update(sessionId, { deleted: 1, endedAt: now(), updatedAt: now() })
     return
   }
-  await db.sessions.update(sessionId, { endedAt: now(), updatedAt: now() })
+  await db.sessions.update(sessionId, { endedAt: effectiveEnd(now(), sets), updatedAt: now() })
+}
+
+/** Entwurf eines nachgetragenen Trainings. Gespeichert wird es erst mit dem ersten Satz (addPastSet). */
+export async function draftPastSession(
+  input: { startedAt: number; minutes: number; planDayId?: string },
+  db: IronymousDB = defaultDb,
+): Promise<Session> {
+  const endedAt = input.startedAt + input.minutes * 60_000
+  if (!(input.minutes > 0) || !Number.isFinite(input.startedAt) || endedAt > now()) throw new Error('Das Training muss in der Vergangenheit liegen')
+  return {
+    id: newId(),
+    startedAt: input.startedAt,
+    endedAt,
+    exerciseIds: [],
+    updatedAt: now(),
+    deleted: 0,
+    ...(input.planDayId ? await planPart(input.planDayId, input.startedAt, db) : {}),
+  }
+}
+
+/** Trägt einen Satz in einem abgeschlossenen Training nach. Er zählt zum Zeitpunkt des Trainings, nicht zu heute. */
+export async function addPastSet(
+  session: Session,
+  input: Omit<Parameters<typeof addSet>[0], 'sessionId' | 'createdAt'>,
+  db: IronymousDB = defaultDb,
+): Promise<SetEntry> {
+  return db.transaction('rw', db.sessions, db.sets, async () => {
+    if (!(await db.sessions.get(session.id))) await db.sessions.add({ ...session, updatedAt: now() })
+    const sets = await getSessionSets(session.id, db)
+    const end = effectiveEnd(session.endedAt ?? now(), sets)
+    const createdAt = Math.max(end, ...sets.map((s) => s.createdAt + 1))
+    return addSet({ ...input, sessionId: session.id, createdAt }, db)
+  })
+}
+
+/** Verbindet zwei Übungen in diesem Training zum Supersatz oder löst ihn (partnerId leer). Der Plan bleibt, wie er ist. */
+export async function setSessionSuperset(sessionId: string, exerciseId: string, partnerId?: string, db: IronymousDB = defaultDb) {
+  const session = await db.sessions.get(sessionId)
+  if (!session) return
+  const others = (session.supersets ?? []).filter((p) => !p.includes(exerciseId) && !(partnerId && p.includes(partnerId)))
+  await db.sessions.update(sessionId, { supersets: partnerId ? [...others, [exerciseId, partnerId]] : others, updatedAt: now() })
 }
 
 export async function addExerciseToSession(sessionId: string, exerciseId: string, db: IronymousDB = defaultDb) {
@@ -82,6 +136,7 @@ export interface SwapUndo {
   at: number
   exerciseIds: string[]
   targets?: ExerciseTarget[]
+  supersets?: [string, string][]
 }
 
 /**
@@ -122,9 +177,10 @@ export async function swapExerciseInSession(
     await db.sessions.update(sessionId, {
       exerciseIds: session.exerciseIds.flatMap((id) => (id !== oldId ? [id] : oldSets.length > 0 ? [oldId, newExerciseId] : [newExerciseId])),
       targets: next,
+      ...(partnerOf(session.supersets, oldId) ? { supersets: replaceInPairs(session.supersets, oldId, newExerciseId) } : {}),
       updatedAt: at,
     })
-    return { sessionId, newId: newExerciseId, at, exerciseIds: session.exerciseIds, targets: session.targets }
+    return { sessionId, newId: newExerciseId, at, exerciseIds: session.exerciseIds, targets: session.targets, supersets: session.supersets }
   })
 }
 
@@ -137,6 +193,7 @@ export async function undoSwap(undo: SwapUndo, db: IronymousDB = defaultDb): Pro
     await db.sessions.update(undo.sessionId, {
       exerciseIds: undo.exerciseIds,
       targets: undo.targets,
+      supersets: undo.supersets,
       updatedAt: Math.max(now(), undo.at + 1),
     })
     return true
@@ -149,7 +206,7 @@ export async function getSessionSets(sessionId: string, db: IronymousDB = defaul
 }
 
 export async function addSet(
-  input: { sessionId: string; exerciseId: string; weightKg: number; reps: number; seconds?: number; rir?: number; warmup?: boolean; scheme?: SetEntry['scheme'] },
+  input: { sessionId: string; exerciseId: string; weightKg: number; reps: number; seconds?: number; rir?: number; warmup?: boolean; scheme?: SetEntry['scheme']; createdAt?: number },
   db: IronymousDB = defaultDb,
 ): Promise<SetEntry> {
   const timed = input.seconds !== undefined
@@ -165,7 +222,7 @@ export async function addSet(
     ...(timed ? { seconds: input.seconds } : {}),
     rir: input.rir,
     warmup: input.warmup ? 1 : 0,
-    createdAt: now(),
+    createdAt: input.createdAt ?? now(),
     updatedAt: now(),
     deleted: 0,
   }
@@ -342,6 +399,36 @@ export async function setSession37(sessionId: string, exerciseId: string, on: bo
   await db.sessions.update(sessionId, { targets: next ? [...others, next] : others, updatedAt: now() })
 }
 
+/** Verbindet zwei Planübungen eines Tages zum Supersatz oder löst ihn (partnerId leer). */
+export async function setPlanSuperset(id: string, partnerId?: string, db: IronymousDB = defaultDb) {
+  await db.transaction('rw', db.planExercises, async () => {
+    const pe = await db.planExercises.get(id)
+    if (!pe) return
+    const partner = partnerId ? await db.planExercises.get(partnerId) : undefined
+    const old = [pe.superset, partner?.superset].filter(Boolean)
+    for (const x of await getPlanExercises(pe.planDayId, db)) {
+      if (x.superset && old.includes(x.superset)) await db.planExercises.update(x.id, { superset: undefined, updatedAt: now() })
+    }
+    if (!partner || is37(pe) || is37(partner)) return
+    const superset = newId()
+    for (const x of [id, partner.id]) await db.planExercises.update(x, { superset, updatedAt: now() })
+  })
+}
+
+/** Ersetzt eine Planübung dauerhaft durch eine andere. Das Zielgewicht entfällt. Gibt den alten Stand zurück. */
+export async function replacePlanExercise(id: string, exerciseId: string, db: IronymousDB = defaultDb): Promise<PlanExercise | undefined> {
+  const pe = await db.planExercises.get(id)
+  if (!pe) return undefined
+  const target = transferTarget(pe, exerciseId, isTimed(await db.exercises.get(exerciseId)))
+  await db.planExercises.put({ ...target, id: pe.id, planDayId: pe.planDayId, order: pe.order, deleted: 0, updatedAt: now() })
+  return pe
+}
+
+/** Stellt einen früheren Stand einer Planübung wieder her (für „Rückgängig“). */
+export async function restorePlanExercise(old: PlanExercise, db: IronymousDB = defaultDb) {
+  await db.planExercises.put({ ...old, updatedAt: now() })
+}
+
 export async function deletePlanExercise(id: string, db: IronymousDB = defaultDb) {
   await db.planExercises.update(id, { deleted: 1, updatedAt: now() })
 }
@@ -475,4 +562,27 @@ export async function saveMeasurement(
 /** Löscht einen Eintrag (weich) oder holt ihn mit `deleted = 0` zurück. */
 export async function setMeasurementDeleted(id: string, deleted: 0 | 1, db: IronymousDB = defaultDb) {
   await db.measurements.update(id, { deleted, updatedAt: now() })
+}
+
+// ---------- Übungen ----------
+
+/** Setzt oder leert die eigene Notiz einer Übung. */
+export async function setExerciseNote(id: string, note: string, db: IronymousDB = defaultDb) {
+  await db.exercises.update(id, { note: note.trim() || undefined, updatedAt: now() })
+}
+
+/** Ändert eine eigene Übung. Trainings und Pläne verweisen auf die ID und bleiben unverändert. */
+export async function updateCustomExercise(
+  id: string,
+  changes: Pick<Exercise, 'name' | 'muscleGroup' | 'equipment'>,
+  db: IronymousDB = defaultDb,
+) {
+  const ex = await db.exercises.get(id)
+  if (!ex?.custom) throw new Error('Nur eigene Übungen lassen sich ändern.')
+  const name = changes.name.trim()
+  if (!name) throw new Error('Gib einen Namen ein.')
+  const same = (e: Exercise) => e.id !== id && !e.deleted && e.name.toLocaleLowerCase('de') === name.toLocaleLowerCase('de')
+  if ((await db.exercises.toArray()).some(same)) throw new Error(`„${name}“ gibt es schon.`)
+  // „Auf Zeit“ kann bisher nur am Namen erkannt sein: festhalten, damit es sich beim Umbenennen nicht ändert
+  await db.exercises.update(id, { ...changes, name, timed: isTimed(ex) ? 1 : 0, updatedAt: now() })
 }

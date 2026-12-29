@@ -740,6 +740,44 @@ article.card.active > .card-head > h3 { flex: 1 1 auto; }
 /* Auf dem Laptop dunkelt schon das Fenster selbst ab */
 @media (min-width: 900px) { .day-backdrop { background: none; } }
 
+/* Notizen, Supersatz, Plan-Check, Nachtragen */
+.note, .note:hover:not(:disabled) {
+  display: flex; align-items: flex-start; justify-content: flex-start; gap: 0.45rem; width: 100%; min-height: 44px; margin: 0.4rem 0;
+  padding: 0.6rem 0.75rem; background: var(--panel-2); color: var(--text); border: 0; border-radius: var(--radius-s);
+  font-size: 0.92rem; font-weight: 500; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.note .icon { margin-top: 0.15rem; color: var(--muted); }
+.note-add { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; }
+.note-form { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; margin: 0.4rem 0; }
+.note-form textarea { flex: 1 1 100%; resize: vertical; }
+.superset-line { display: flex; align-items: flex-start; gap: 0.35rem; margin: 0.25rem 0; color: var(--accent); font-weight: 550; }
+.superset-line > .icon, .superset-add > .icon { margin-top: 0.15rem; }
+.superset-line .link { flex: none; padding: 0 0.25rem; }
+.dashboard > .plan-review { max-width: none; }
+.superset-pill { margin-left: 0.5rem; padding: 0.1rem 0.5rem; background: var(--accent-soft); color: var(--accent); font-size: 0.72rem; }
+.superset-add { display: flex; align-items: flex-start; justify-content: flex-start; gap: 0.35rem; min-height: 36px; text-align: left; }
+.plan-row-name > .superset-line { display: flex; font-weight: 550; }
+.plan-row-name > .superset-add { display: flex; }
+.stale { border-color: var(--warn); }
+.stale p { margin: 0 0 0.75rem; }
+.plan-review { margin-top: 1rem; }
+.plan-review h3 { display: flex; align-items: center; gap: 0.45rem; margin: 0; }
+.plan-review h3 .icon { color: var(--accent); }
+.plan-review ul { list-style: none; margin: 0; padding: 0; }
+.plan-review li { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.8rem 0; border-top: 1px solid var(--line); }
+.plan-review li:first-child { border-top: 0; }
+.plan-review li:last-child { padding-bottom: 0; }
+.plan-review-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.add-session { margin-bottom: 1rem; }
+.past-day { grid-column: 1 / -1; }
+.past-day select { width: 100%; min-height: 48px; }
+.add-past { min-height: 40px; margin-top: 0.35rem; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.exercise-row { flex-wrap: wrap; }
+.exercise-row > span:first-child { flex: 1 1 9rem; min-width: 0; }
+.exercise-row .note-add { display: flex; min-height: 32px; font-size: 0.8rem; }
+.edit-exercise { flex: 1 1 100%; padding-bottom: 0.5rem; }
+
 /* ---------- Warmmachen ---------- */
 .warmup-box { border: 1px solid var(--line-strong); border-radius: var(--radius); margin: 0.6rem 0; }
 .warmup-toggle, .warmup-toggle:hover:not(:disabled), .warmup-toggle:active:not(:disabled) {

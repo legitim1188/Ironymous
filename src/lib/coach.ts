@@ -1,3 +1,4 @@
+import { bodyShare } from './load'
 import { blockWeek, describeTarget } from './plan'
 import { compactSet, formatSeconds, isTimed, secondsRange } from './timed'
 import { completed37, format37, is37, REPS_37, startWeight37 } from './method37'
@@ -32,6 +33,9 @@ export function increment(equipment?: Equipment, muscleGroup?: MuscleGroup): num
   if (equipment === 'Kabelzug' || (muscleGroup && ISOLATION.includes(muscleGroup))) return 1.25
   return 2.5
 }
+
+/** Schritt beim Zusatzgewicht für Körpergewichtsübungen (Gürtel, Weste) */
+export const EXTRA_STEP = 2.5
 
 const roundTo = (value: number, step: number) => Math.round(value / step) * step
 const fmt = (n: number) => n.toLocaleString('de-DE')
@@ -109,8 +113,9 @@ export function suggestNext(
     }
   }
 
-  const inc = increment(exercise?.equipment, exercise?.muscleGroup)
   const top = topWeight(last)
+  // Mit Zusatzgewicht wird auch eine Körpergewichtsübung über das Gewicht gesteigert
+  const inc = increment(exercise?.equipment, exercise?.muscleGroup) || (top > 0 ? EXTRA_STEP : 0)
 
   // Deload-Woche: weniger Gewicht, halbe Sätze, Progression pausiert
   if (opts.deload) {
@@ -134,6 +139,15 @@ export function suggestNext(
   // Körpergewicht: nur Wiederholungen steigern
   if (inc === 0) {
     const reps = Math.max(minReps + 1, repMin)
+    if (atTop.length >= neededSets && minReps >= repMax) {
+      const extra = exercise && bodyShare({ name: exercise.name ?? '', equipment: exercise.equipment }) !== undefined
+      return {
+        kind: 'steigern',
+        weightKg: 0,
+        reps,
+        text: `Alle Sätze mit ${repMax}+ Wdh. geschafft: ${extra ? `nimm ${fmt(EXTRA_STEP)} kg Zusatzgewicht × ${repMin}` : 'nimm eine schwerere Variante'} oder mach ${reps} Wdh.`,
+      }
+    }
     return { kind: 'wiederholungen', weightKg: top, reps, text: `${reps} Wdh. pro Satz anpeilen` }
   }
 
@@ -256,6 +270,29 @@ export interface CoachData {
   planExercises: PlanExercise[]
 }
 
+/**
+ * Sollwerte je Übung aus aktiven, nicht gelöschten Plänen, mit der Angabe, ob gerade Deload-Woche ist.
+ * Steht eine Übung an mehreren Tagen, zählt die zuerst gefundene Stelle.
+ */
+export function activeTargets(data: Pick<CoachData, 'plans' | 'planDays' | 'planExercises'>, now = Date.now()) {
+  const plans = new Map(data.plans.filter((p) => !p.deleted && p.active).map((p) => [p.id, p]))
+  const days = new Map(data.planDays.filter((d) => !d.deleted && plans.has(d.planId)).map((d) => [d.id, plans.get(d.planId)!]))
+  const out = new Map<string, { target: PlanExercise; deload: boolean }>()
+  for (const pe of data.planExercises) {
+    const plan = days.get(pe.planDayId)
+    if (pe.deleted || !plan || out.has(pe.exerciseId)) continue
+    out.set(pe.exerciseId, { target: pe, deload: blockWeek(plan, now)?.deload ?? false })
+  }
+  return out
+}
+
+/** Vorschlag fürs nächste Training, nach denselben Regeln wie im Training: Deload-Trainings zählen nicht. */
+export function nextSuggestion(exercise: Exercise, data: Pick<CoachData, 'sessions' | 'sets'>, planned?: { target: PlanExercise; deload: boolean }): Suggestion {
+  const done = new Set(data.sessions.filter((s) => !s.deleted && s.endedAt && s.deload !== 1).map((s) => s.id))
+  const sets = data.sets.filter((s) => !s.deleted && !s.warmup && s.exerciseId === exercise.id && done.has(s.sessionId))
+  return suggestNext(groupBySession(sets, 8), planned?.target, exercise, { deload: planned?.deload })
+}
+
 const day = (ms: number) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
 
 /**
@@ -289,7 +326,8 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
         .sort((a, b) => a.order - b.order)
         .map((pe) => {
           const ex = exById.get(pe.exerciseId)
-          return `${ex?.name ?? '?'} ${describeTarget(pe, isTimed(ex))}`
+          const partner = pe.superset && pes.find((x) => x.id !== pe.id && x.planDayId === d.id && x.superset === pe.superset)
+          return `${ex?.name ?? '?'} ${describeTarget(pe, isTimed(ex))}${partner ? ` (Supersatz mit ${exById.get(partner.exerciseId)?.name ?? '?'})` : ''}`
         })
       lines.push(`- ${d.name}: ${items.join('; ') || '(leer)'}`)
     }
