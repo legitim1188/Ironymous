@@ -82,7 +82,7 @@ describe('Körpergewichtsübungen', () => {
     const b = await past(1, [[PULL, 0, 8]])
     const d = await all()
     const loads = makeLoads(d.exercises, [...d.measurements, { ...d.measurements[0], id: 'x', date: new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10), weightKg: 84 }])
-    expect(loads.kg(d.sets.at(-1)!)).toBeGreaterThan(80)
+    expect(loads.kg(d.sets.find((s) => s.sessionId === b.id)!)).toBeGreaterThan(80)
     expect(summarizeSession(b, d.sessions, d.sets, loads).records).toEqual([])
   })
 
