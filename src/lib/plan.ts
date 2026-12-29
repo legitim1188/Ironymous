@@ -120,6 +120,19 @@ export function describeTarget(
   return text
 }
 
+/** Grobe Dauer in Minuten, auf 5 gerundet: je Satz die Ausführung (3 s pro Wdh. oder die Haltezeit) plus Pause. */
+export function estimateMinutes(targets: ExerciseTarget[], isTimedTarget: (t: ExerciseTarget) => boolean = () => false): number {
+  const seconds = targets.reduce((sum, t) => {
+    const work = isTimedTarget(t)
+      ? secondsRange(t).max
+      : is37(t)
+        ? REPS_37.reduce((n, r) => n + r * 3, 0) + (REPS_37.length - 1) * MINI_REST_SECONDS
+        : t.repMax * 3
+    return sum + t.sets * (work + t.restSeconds)
+  }, 0)
+  return Math.max(5, Math.round(seconds / 300) * 5)
+}
+
 /** Montag 0 Uhr (Ortszeit) der Woche, in der `ms` liegt. Blöcke beginnen am Wochenanfang. */
 export function mondayOf(ms: number): number {
   const d = new Date(ms)

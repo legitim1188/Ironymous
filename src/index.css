@@ -719,3 +719,23 @@ article.card.active > .card-head > h3 { flex: 1 1 auto; }
 /* Nach dem Antippen zeigt schon die senkrechte Linie die Auswahl */
 .body-charts .recharts-surface:focus { outline: none; }
 @media (max-width: 899px) { .chart-tip { padding: 0.35rem 0.6rem; font-size: 0.78rem; } }
+
+/* ---------- Vorschau eines Plantags vor dem Start ---------- */
+.day-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5); }
+.day-sheet:focus, .day-sheet:focus-visible { outline: none; }
+.day-sheet-head { justify-content: space-between; align-items: flex-start; }
+.day-sheet-head h3 { margin: 0; font-size: 1.35rem; }
+.day-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.day-sheet-body > p { margin: 0 0 0.5rem; }
+.day-exercises { list-style: none; margin: 0; padding: 0; }
+.day-exercises li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.day-exercise-name { font-weight: 650; }
+.day-sheet > .big-button { flex: none; max-width: none; margin: 0.75rem 0 0; }
+@media (max-width: 899px) {
+  .day-sheet {
+    inset: auto 0 0 0; max-height: 88dvh; padding-top: 1rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    background: var(--panel); border-top: 1px solid var(--line); border-radius: var(--radius-l) var(--radius-l) 0 0;
+  }
+}
+/* Auf dem Laptop dunkelt schon das Fenster selbst ab */
+@media (min-width: 900px) { .day-backdrop { background: none; } }

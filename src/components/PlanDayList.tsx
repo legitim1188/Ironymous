@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import type { ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { db } from '../db/db'
 import { getPlanDays, getPlanExercises, listPlans } from '../db/repo'
 import { blockWeek, nextDay } from '../lib/plan'
 import Icon from './Icon'
+import PlanDaySheet from './PlanDaySheet'
 
-/** Startknöpfe für alle Tage der aktiven Pläne. Gibt es keine, erscheint `empty`. */
+/** Alle Tage der aktiven Pläne. Ein Tipp zeigt die Vorschau, erst dort startet das Training. Gibt es keine, erscheint `empty`. */
 export default function PlanDayList({
   title,
   excludeDayId,
@@ -18,6 +19,8 @@ export default function PlanDayList({
   onStart: (planDayId: string) => void
   empty?: ReactNode
 }) {
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const closePreview = useCallback(() => setPreviewId(null), [])
   const plans = useLiveQuery(async () => {
     const list = (await listPlans()).filter((p) => p.active)
     const sessions = await db.sessions.toArray()
@@ -55,7 +58,8 @@ export default function PlanDayList({
             <button
               key={day.id}
               className={day.id === next ? 'day-button next' : 'day-button'}
-              onClick={() => onStart(day.id)}
+              aria-haspopup="dialog"
+              onClick={() => setPreviewId(day.id)}
             >
               <span>
                 <span className="day-button-plan">
@@ -72,6 +76,7 @@ export default function PlanDayList({
           ))}
         </div>
       ))}
+      {previewId && <PlanDaySheet planDayId={previewId} onStart={() => onStart(previewId)} onClose={closePreview} />}
     </>
   )
 }

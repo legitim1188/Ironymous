@@ -8,7 +8,7 @@ import { tick } from '../lib/feedback'
 import { showToast } from '../ui/overlay'
 import type { Exercise, ExerciseTarget, SetEntry } from '../db/types'
 import { backoffWeight } from '../lib/plan'
-import { formatSet, isTimed, secondsRange } from '../lib/timed'
+import { compactSets, formatSet, isTimed, secondsRange } from '../lib/timed'
 import { format37, is37, repsAt, REPS_37, restAfter } from '../lib/method37'
 import Stepper from './Stepper'
 import HoldTimer from './HoldTimer'
@@ -41,12 +41,6 @@ const fmt = (n: number) => String(n).replace('.', ',')
 function removeSet(s: SetEntry) {
   void deleteSet(s.id)
   showToast(`Satz ${formatSet(s)} gelöscht`, { label: 'Rückgängig', run: () => void restoreSet(s.id) })
-}
-
-/** Sätze kurz: gleiche Sätze als „3 × 60 kg × 8“, sonst einzeln */
-function compactSets(list: SetEntry[]) {
-  const texts = list.map(formatSet)
-  return texts.length > 1 && texts.every((t) => t === texts[0]) ? `${texts.length} × ${texts[0]}` : texts.join(' · ')
 }
 
 /** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */

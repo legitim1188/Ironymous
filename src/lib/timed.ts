@@ -44,3 +44,9 @@ export function compactSet(s: Pick<SetEntry, 'weightKg' | 'reps' | 'seconds' | '
   if (s.seconds !== undefined) return s.weightKg > 0 ? `${kg}×${s.seconds}s` : `${s.seconds}s`
   return `${kg}×${s.reps}${s.rir !== undefined ? `(${s.rir})` : ''}`
 }
+
+/** Sätze kurz: gleiche Sätze als „3 × 60 kg × 8“, sonst einzeln */
+export function compactSets(list: Pick<SetEntry, 'weightKg' | 'reps' | 'seconds'>[]) {
+  const texts = list.map(formatSet)
+  return texts.length > 1 && texts.every((t) => t === texts[0]) ? `${texts.length} × ${texts[0]}` : texts.join(' · ')
+}
