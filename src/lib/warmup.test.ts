@@ -5,8 +5,8 @@ import { profile, warmupFor, type WarmupExercise } from './warmup'
 const all: WarmupExercise[] = SEED_EXERCISES.map((e) => ({ ...e, id: e.name }))
 const sets = (exerciseId: string, n: number, extra: { warmup?: 0 | 1; scheme?: '3-7' } = {}) =>
   Array.from({ length: n }, () => ({ exerciseId, warmup: 0 as 0 | 1, ...extra }))
-const run = (name: string, workKg: number, done: ReturnType<typeof sets> = [], target?: { repMin: number; scheme?: 'topset' | '3-7' }, stepKg = 2.5) =>
-  warmupFor({ exercise: all.find((e) => e.name === name)!, target, workKg, sessionSets: done, exercises: all, stepKg, barKg: 20 })
+const run = (name: string, workKg: number, done: ReturnType<typeof sets> = [], target?: { repMin: number; scheme?: 'topset' | '3-7' }, stepKg = 2.5, barKg = 20) =>
+  warmupFor({ exercise: all.find((e) => e.name === name)!, target, workKg, sessionSets: done, exercises: all, stepKg, barKg })
 const text = (w: ReturnType<typeof run>) => w.sets.map((s) => `${s.weightKg}x${s.reps}`).join(' ')
 
 describe('warmupFor', () => {
@@ -51,6 +51,12 @@ describe('warmupFor', () => {
     expect(text(run('Bankdrücken', 20))).toBe('')
     expect(text(run('Bankdrücken', 0))).toBe('')
     expect(text(run('Klimmzüge', 20))).toBe('')
+  })
+
+  it('rechnet mit der Stange der Übung, auch mit 0 kg', () => {
+    expect(text(run('Bankdrücken', 30, [], undefined, 2.5, 0))).toBe('15x8 22.5x4')
+    expect(text(run('Bankdrücken', 4, [], undefined, 2.5, 0))).toBe('2.5x8')
+    expect(text(run('Bankdrücken', 61, [], undefined, 2.5, 11))).toBe('28.5x8 43.5x4')
   })
 })
 

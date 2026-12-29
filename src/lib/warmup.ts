@@ -107,9 +107,11 @@ export function warmupFor(input: {
 
   const sets: Warmup['sets'] = []
   if (exercise.equipment !== 'Körpergewicht') {
-    const lightest = exercise.equipment === 'Langhantel' ? barKg : stepKg
+    // Von der leeren Stange aus in Schritten, damit die Sätze auch mit einer krummen Stange steckbar sind
+    const base = exercise.equipment === 'Langhantel' ? barKg : 0
+    const lightest = base || stepKg
     for (const [percent, reps] of ramp.slice(ramp.length - count)) {
-      const weightKg = Math.max(lightest, Math.floor((workKg * percent) / 100 / stepKg + 1e-9) * stepKg)
+      const weightKg = Math.max(lightest, base + Math.floor(((workKg * percent) / 100 - base) / stepKg + 1e-9) * stepKg)
       // Bei leichten Übungen lohnt sich kein Satz knapp unter dem Arbeitsgewicht
       if (weightKg <= workKg * 0.9 && weightKg !== sets.at(-1)?.weightKg) sets.push({ weightKg, reps })
     }

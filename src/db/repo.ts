@@ -571,6 +571,11 @@ export async function setExerciseNote(id: string, note: string, db: IronymousDB 
   await db.exercises.update(id, { note: note.trim() || undefined, updatedAt: now() })
 }
 
+/** Stangengewicht nur für diese Übung; undefined = wie in den Einstellungen. */
+export async function setExerciseBar(id: string, barKg: number | undefined, db: IronymousDB = defaultDb) {
+  await db.exercises.update(id, { barKg, updatedAt: now() })
+}
+
 /** Ändert eine eigene Übung. Trainings und Pläne verweisen auf die ID und bleiben unverändert. */
 export async function updateCustomExercise(
   id: string,
