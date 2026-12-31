@@ -47,6 +47,15 @@ it('zeigt erst die Übungen und startet nur über den Knopf', async () => {
   expect(onStart).toHaveBeenCalledExactlyOnceWith(dayId)
 })
 
+it('zeigt die Empfehlung für heute, nach langer Pause leichter', async () => {
+  const first = await openPreview()
+  expect(first.dialog.getByText('Heute:').parentElement!.textContent).toBe('Heute: 80 kg × 8 in jedem geplanten Satz')
+  cleanup()
+  await db.sets.toCollection().modify((s) => void (s.createdAt -= 30 * 86_400_000))
+  const { dialog } = await openPreview()
+  expect(dialog.getByText('Heute:').parentElement!.textContent).toBe('Heute: 72,5 kg × 6: leichter einsteigen nach 4 Wochen Pause')
+})
+
 it('schließt ohne Start', async () => {
   const { onStart, dialog } = await openPreview()
   fireEvent.click(dialog.getByRole('button', { name: 'Schließen' }))
@@ -59,7 +68,7 @@ it('zeigt in der Deload-Woche die halbierten Sätze', async () => {
   await db.plans.update(planId, { blockStartedAt: Date.now() - 22 * 86_400_000 })
   const { dialog } = await openPreview()
   expect(dialog.getByText(/^2 × 6–8 Wdh\./)).toBeTruthy()
-  expect(dialog.getByText(/^Leichtere Woche/)).toBeTruthy()
+  expect(dialog.getByText(/^Leichtere Woche: halbe Sätze/)).toBeTruthy()
 })
 
 it('schätzt die Dauer aus Sätzen, Haltezeit und Pausen', () => {

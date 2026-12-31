@@ -727,6 +727,7 @@ article.card.active > .card-head > h3 { flex: 1 1 auto; }
 .day-exercises { list-style: none; margin: 0; padding: 0; }
 .day-exercises li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
 .day-exercise-name { font-weight: 650; }
+.day-exercises .day-today { margin: 0.25rem 0; color: var(--text); }
 .day-sheet > .big-button { flex: none; max-width: none; margin: 0.75rem 0 0; }
 @media (max-width: 899px) {
   .day-sheet {

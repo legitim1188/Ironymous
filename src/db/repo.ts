@@ -1,5 +1,5 @@
 import { db as defaultDb, newId, type IronymousDB } from './db'
-import { groupBySession } from '../lib/coach'
+import { groupBySession, pauseDays } from '../lib/coach'
 import { blockWeek, GOAL_DEFAULTS, snapshotTargets, transferTarget } from '../lib/plan'
 import { effectiveEnd } from '../lib/summary'
 import { partnerOf, replaceInPairs, supersetPairs } from '../lib/superset'
@@ -263,6 +263,16 @@ export async function getExerciseHistory(
     (s) => s.sessionId !== excludeSessionId && !s.warmup && !deloads.has(s.sessionId),
   )
   return groupBySession(sets, limit)
+}
+
+/** Grundlage für den Vorschlag des Regel-Coachs: Verlauf ohne Deload und Tage seit dem letzten Mal (Deload zählt mit). */
+export async function getCoachBasis(
+  exerciseId: string,
+  excludeSessionId?: string,
+  db: IronymousDB = defaultDb,
+): Promise<{ history: SetEntry[][]; pauseDays: number }> {
+  const sets = alive(await db.sets.where('exerciseId').equals(exerciseId).toArray()).filter((s) => s.sessionId !== excludeSessionId)
+  return { history: await getExerciseHistory(exerciseId, excludeSessionId, 8, db), pauseDays: pauseDays(sets) }
 }
 
 // ---------- Pläne ----------
