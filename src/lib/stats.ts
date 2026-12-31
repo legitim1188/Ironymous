@@ -35,6 +35,22 @@ export function weeklySummary(sessions: Session[], sets: SetEntry[], weeks = 12,
   return buckets.map((b) => ({ ...b, volume: Math.round(b.volume) }))
 }
 
+/** Auswählbare Zeiträume für die Zusammenfassung im Dashboard, jeweils inklusive der aktuellen Woche. */
+export const SUMMARY_RANGES = [
+  { weeks: 1, label: 'Woche', period: 'Diese Woche' },
+  { weeks: 3, label: '3 Wochen', period: 'Letzte 3 Wochen' },
+  { weeks: 4, label: 'Monat', period: 'Letzte 4 Wochen' },
+  { weeks: 52, label: 'Jahr', period: 'Letzte 52 Wochen' },
+] as const
+
+/** Trainings und Volumen der letzten `count` Wochen zusammengezählt. */
+export function sumWeeks(weeks: ReturnType<typeof weeklySummary>, count: number) {
+  return weeks.slice(-count).reduce(
+    (sum, w) => ({ start: Math.min(sum.start, w.start), sessions: sum.sessions + w.sessions, volume: sum.volume + w.volume }),
+    { start: Infinity, sessions: 0, volume: 0 },
+  )
+}
+
 export interface ExercisePoint {
   sessionId: string
   date: number
