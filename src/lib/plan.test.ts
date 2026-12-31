@@ -75,6 +75,6 @@ describe('Hilfen', () => {
   })
   it('describeTarget', () => {
     expect(describeTarget({ sets: 3, repMin: 8, repMax: 12 })).toBe('3 × 8–12 Wdh.')
-    expect(describeTarget({ sets: 3, repMin: 5, repMax: 5, scheme: 'topset', rirTarget: 1 })).toBe('1 Top-Set + 2 Back-off (−10 %), 5 Wdh., RIR 1')
+    expect(describeTarget({ sets: 3, repMin: 5, repMax: 5, scheme: 'topset', rirTarget: 1 })).toBe('1 Top-Set + 2 Back-off (−10 %), 5 Wdh., 1 in Reserve')
   })
 })

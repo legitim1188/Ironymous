@@ -212,7 +212,7 @@ function PlanSettings({ plan }: { plan: Plan }) {
             const d = GOAL_DEFAULTS[goal]
             const ok = await confirmDialog({
               title: `Ziel „${goal}“`,
-              message: `Neue Übungen bekommen ab jetzt ${GOAL_HINT[goal]} und RIR-Ziel ${d.rirTarget}. Sollen auch die Übungen, die schon im Plan stehen, diese Werte bekommen?`,
+              message: `Neue Übungen bekommen ab jetzt ${GOAL_HINT[goal]} und als Ziel ${d.rirTarget} Wdh. in Reserve. Sollen auch die Übungen, die schon im Plan stehen, diese Werte bekommen?`,
               confirmLabel: 'Alle anpassen',
               cancelLabel: 'Nur neue',
             })
@@ -239,7 +239,7 @@ function PlanSettings({ plan }: { plan: Plan }) {
         >
           {BLOCKS.map((w) => (
             <option key={w} value={w}>
-              {w === 0 ? 'Aus' : `${w} Wochen (${w - 1} + 1 Deload)`}
+              {w === 0 ? 'Aus' : `${w} Wochen (${w - 1} + 1 leichtere)`}
             </option>
           ))}
         </select>
@@ -248,7 +248,7 @@ function PlanSettings({ plan }: { plan: Plan }) {
         <span className="small">
           <span className={block.deload ? 'block-week deload' : 'block-week'}>
             Woche {block.week} von {block.of}
-            {block.deload ? ' · Deload' : ''}
+            {block.deload ? ' · leichtere Woche' : ''}
           </span>{' '}
           <button className="link" onClick={() => void updatePlan(plan.id, { blockStartedAt: mondayOf(Date.now()) })}>
             Neu starten
@@ -492,7 +492,7 @@ function PlanExerciseRow({
             </span>
           )}
           {!method37 && <label className="num-field">
-            <span className="muted small">RIR-Ziel</span>
+            <span className="muted small">Wdh. in Reserve</span>
             <select
               value={pe.rirTarget ?? ''}
               onChange={(e) => void updatePlanExercise(pe.id, { rirTarget: e.target.value === '' ? undefined : Number(e.target.value) })}

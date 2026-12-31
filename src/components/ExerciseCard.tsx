@@ -8,12 +8,15 @@ import { tick } from '../lib/feedback'
 import { showToast } from '../ui/overlay'
 import type { Exercise, ExerciseTarget, SetEntry } from '../db/types'
 import { backoffWeight } from '../lib/plan'
-import { compactSets, formatSet, isTimed, secondsRange } from '../lib/timed'
+import { compactSets, formatReserve, formatSet, isTimed, secondsRange } from '../lib/timed'
 import { format37, is37, repsAt, REPS_37, restAfter } from '../lib/method37'
 import Stepper from './Stepper'
 import HoldTimer from './HoldTimer'
 import Icon from './Icon'
 import ExerciseNote from './ExerciseNote'
+import ExerciseMenu, { type MenuItem } from './ExerciseMenu'
+import EditSet from './EditSet'
+import ReserveChips from './ReserveChips'
 import WarmupBox from './WarmupBox'
 import CoachButton from '../coach/CoachButton'
 import { exerciseTopic } from '../coach/topics'
@@ -47,7 +50,7 @@ function removeSet(s: SetEntry) {
   showToast(`Satz ${formatSet(s)} gelöscht`, { label: 'Rückgängig', run: () => void restoreSet(s.id) })
 }
 
-/** Eine Übung im laufenden Training: bisherige Sätze, geplante Sätze zum Abhaken und Eingabe des nächsten Satzes. */
+/** Eine Übung im laufenden Training: bisherige Sätze (Antippen ändert sie) und Eingabe des nächsten Satzes. */
 export default function ExerciseCard({ sessionId, exerciseId, sets, target, deload, planId, onHoldStart, onSetSaved, onSwap, superset, collapsed, onExpand }: Props) {
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const replaced = useLiveQuery(async () => (target?.replaces ? await db.exercises.get(target.replaces) : undefined), [target?.replaces])
@@ -56,6 +59,10 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const history = basis?.history
   // Vor dem ersten Arbeitssatz von Hand eingestelltes Gewicht, danach richten sich die Aufwärmsätze
   const [chosenKg, setChosenKg] = useState<number | undefined>(undefined)
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [editing, setEditing] = useState<string | undefined>(undefined)
+  // Zuletzt korrigierter Satz: Ist es der letzte, übernimmt der nächste Satz die richtigen Werte
+  const [corrected, setCorrected] = useState<{ id: string; weightKg: number; amount: number; n: number } | undefined>(undefined)
   const { weightStep } = useSettings()
   const suggestion = basis && suggestNext(basis.history, target, exercise, { deload, pauseDays: basis.pauseDays })
   const working = sets.filter((s) => !s.warmup)
@@ -71,17 +78,19 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   // Vorbelegen: eigener letzter Satz in diesem Training, sonst Vorschlag des Coachs, sonst Werte vom letzten Mal
   // (Aufwärmsätze zählen nicht, sonst stünde danach das Aufwärmgewicht im Arbeitssatz)
   const ref = working.at(-1)
+  const fixed = corrected && corrected.id === ref?.id ? corrected : undefined
   const initialWeight =
     (working.length === 0 ? chosenKg : undefined) ??
     (working.length === 1 && backoffKg !== undefined ? backoffKg : undefined) ??
+    fixed?.weightKg ??
     ref?.weightKg ??
     (suggestion && (suggestion.kind !== 'start' || (method37 && suggestion.weightKg > 0)) ? suggestion.weightKg : undefined) ??
     lastWorking?.at(0)?.weightKg ??
     target?.targetWeightKg ??
     0
-  const initialReps = method37 ? repsAt(working.length) : (ref?.reps || undefined) ?? suggestion?.reps ?? lastWorking?.at(0)?.reps ?? target?.repMin ?? 8
+  const initialReps = method37 ? repsAt(working.length) : (fixed?.amount ?? (ref?.reps || undefined)) ?? suggestion?.reps ?? lastWorking?.at(0)?.reps ?? target?.repMin ?? 8
 
-  const initialSeconds = ref?.seconds ?? suggestion?.seconds ?? range.min
+  const initialSeconds = fixed?.amount ?? ref?.seconds ?? suggestion?.seconds ?? range.min
 
   const planned = target ? target.sets * (method37 ? REPS_37.length : 1) : 0
   const done = target && working.length >= planned
@@ -93,6 +102,7 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
     if (wasCollapsed.current && !collapsed) cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     wasCollapsed.current = collapsed
   }, [collapsed])
+  const stepKg = weightStep === 'auto' ? step : weightStep
   const labels = sets.map((s, i) => (s.warmup ? 'A' : String(sets.slice(0, i + 1).filter((x) => !x.warmup).length)))
 
   const progress = target
@@ -134,37 +144,72 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
     )
   }
 
+  const menu: MenuItem[] = []
+  if (exercise && !done) {
+    menu.push({ label: 'Übung tauschen', icon: 'swap', run: () => onSwap(exercise) })
+    if (!timed && working.length === 0 && !superset?.partner)
+      menu.push({
+        label: method37 ? 'Heute ohne 3/7-Methode' : 'Heute mit 3/7-Methode',
+        icon: 'exercises',
+        run: () => void setSession37(sessionId, exerciseId, !method37),
+      })
+    if (superset?.partner) menu.push({ label: 'Supersatz lösen', icon: 'link', run: superset.onUnlink })
+    else if (superset?.candidate && !method37) menu.push({ label: `Supersatz mit ${superset.candidate}`, icon: 'link', run: superset.onLink })
+  }
+  if (exercise && !exercise.note && !noteOpen) menu.push({ label: 'Notiz hinzufügen', icon: 'note', run: () => setNoteOpen(true) })
+
+  const editForm = (id: string) => {
+    const i = sets.findIndex((s) => s.id === id)
+    const s = sets[i]
+    if (!s) return null
+    const mini = method37 && !s.warmup ? working.indexOf(s) % REPS_37.length : undefined
+    return (
+      <EditSet
+        key={id}
+        set={s}
+        title={s.warmup ? 'Aufwärmsatz' : mini !== undefined ? `Teilsatz mit ${REPS_37[mini]} Wdh.` : `Satz ${labels[i]}`}
+        weightLabel={exercise?.equipment === 'Körpergewicht' ? 'Zusatz kg' : 'Gewicht'}
+        stepKg={stepKg}
+        withReserve={!s.warmup && s.seconds === undefined && (mini === undefined || mini === REPS_37.length - 1)}
+        onSaved={(v) => setCorrected((c) => ({ id, ...v, n: (c?.n ?? 0) + 1 }))}
+        onClose={() => setEditing(undefined)}
+      />
+    )
+  }
+
   return (
     <article ref={cardRef} className={done ? 'card active done' : 'card active'} aria-label={exercise?.name}>
       <header className="card-head">
         <h3>{exercise?.name ?? '…'}</h3>
-        {target && (
-          <span className="pill">
-            {done && <Icon name="check" size={14} />}
-            {method37 ? (
-              `3/7 · ${Math.min(round, target.sets)}/${target.sets} ${target.sets === 1 ? 'Serie' : 'Serien'}`
-            ) : (
-              <>
-                {working.length}/{target.sets} · {topset ? 'Top + Back-off · ' : ''}
-                {timed ? `${range.min}–${range.max} s` : `${target.repMin}–${target.repMax} Wdh.`}
-                {!timed && target.rirTarget !== undefined ? ` · RIR ${target.rirTarget}` : ''}
-              </>
-            )}
-          </span>
-        )}
         <CoachButton
           small
           label=""
           topic={() => exerciseTopic(sessionId, exerciseId, exercise?.name ?? 'Übung', planId)}
         />
+        <ExerciseMenu name={exercise?.name ?? 'Übung'} items={menu} />
       </header>
+      {target && (
+        <p className="target-progress">
+          {done && <Icon name="check" size={14} />}
+          {method37 ? (
+            `3/7 · ${Math.min(round, target.sets)} von ${target.sets} ${target.sets === 1 ? 'Serie' : 'Serien'}`
+          ) : (
+            <>
+              {working.length} von {target.sets} {target.sets === 1 ? 'Satz' : 'Sätzen'} · {topset ? 'mit Top-Set · ' : ''}
+              {timed ? `${range.min}–${range.max} s` : `${target.repMin}–${target.repMax} Wdh.`}
+            </>
+          )}
+        </p>
+      )}
       {superset?.partner && (
         <p className="superset-line small">
           <Icon name="link" size={16} />
           <span>Supersatz mit {superset.partner}: ohne Pause wechseln</span>
         </p>
       )}
-      {exercise?.note && <ExerciseNote exercise={exercise} />}
+      {exercise && (exercise.note || noteOpen) && (
+        <ExerciseNote exercise={exercise} startOpen={noteOpen} onClose={() => setNoteOpen(false)} />
+      )}
       {replaced && <p className="muted small">Heute statt {replaced.name}</p>}
       {lastWorking && lastWorking.length > 0 && (
         <p className="muted small">
@@ -179,57 +224,45 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           <strong>Coach:</strong> {suggestion.text}
         </p>
       )}
-      {exercise && !done && (
-        <div className="card-links">
-          <button className="link small" onClick={() => onSwap(exercise)}>
-            <Icon name="swap" size={16} />
-            Übung tauschen
-          </button>
-          {!timed && working.length === 0 && !superset?.partner && (
-            <button className="link small" onClick={() => void setSession37(sessionId, exerciseId, !method37)}>
-              {method37 ? 'Heute ohne 3/7-Methode' : 'Heute mit 3/7-Methode'}
-            </button>
-          )}
-          {superset?.partner ? (
-            <button className="link small" onClick={superset.onUnlink}>
-              Supersatz lösen
-            </button>
-          ) : (
-            superset?.candidate &&
-            !method37 && (
-              <button className="link small" onClick={superset.onLink}>
-                <Icon name="link" size={16} />
-                Supersatz mit {superset.candidate}
-              </button>
-            )
-          )}
-          {!exercise.note && <ExerciseNote exercise={exercise} />}
-        </div>
-      )}
       {exercise && working.length === 0 && last !== undefined && history !== undefined && (
         <WarmupBox
           sessionId={sessionId}
           exercise={exercise}
           target={target}
           workKg={initialWeight}
-          stepKg={weightStep === 'auto' ? step : weightStep}
+          stepKg={stepKg}
         />
       )}
-      {method37 && <Rounds37 working={working} rounds={target!.sets} />}
+      {method37 && <Rounds37 working={working} rounds={target!.sets} onEdit={setEditing} />}
+      {method37 && editing && working.some((s) => s.id === editing) && editForm(editing)}
       {sets.some((s) => !method37 || s.warmup) && (
         <ol className="sets" aria-label="Erledigte Sätze">
           {sets.map((s, i) => {
             if (method37 && !s.warmup) return null
             const label = labels[i]
+            if (s.id === editing)
+              return (
+                <li key={s.id} className="editing">
+                  {editForm(s.id)}
+                </li>
+              )
             return (
               <li key={s.id} className={s.warmup ? 'warmup' : undefined}>
                 <span className="set-no" aria-label={s.warmup ? 'Aufwärmsatz' : `Satz ${label}`}>
                   {label}
                 </span>
-                <span className="set-val">
-                  {formatSet(s)}
-                  {s.rir !== undefined && <span className="muted"> · RIR {s.rir}</span>}
-                </span>
+                <button
+                  type="button"
+                  className="set-val set-edit"
+                  aria-label={`${s.warmup ? 'Aufwärmsatz' : `Satz ${label}`} mit ${formatSet(s)} ändern`}
+                  onClick={() => setEditing(s.id)}
+                >
+                  <span>
+                    {formatSet(s)}
+                    {s.rir !== undefined && <span className="muted"> · {formatReserve(s.rir)}</span>}
+                  </span>
+                  <Icon name="edit" size={16} />
+                </button>
                 <button className="icon-button" aria-label={`${s.warmup ? 'Aufwärmsatz' : `Satz ${label}`} löschen`} onClick={() => removeSet(s)}>
                   <Icon name="x" size={18} />
                 </button>
@@ -238,9 +271,11 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           })}
         </ol>
       )}
+      {/* Beim Korrigieren ausgeblendet, sonst stünden zwei Speichern-Knöpfe übereinander */}
+      <div className="entry-form" hidden={sets.some((s) => s.id === editing)}>
       {exercise && last !== undefined && history !== undefined && (
         <EntryForm
-          key={method37 ? `37-${sets.length}` : working.length === 0 ? `first-${sets.length}` : topset && working.length === 1 ? 'backoff' : 'next'}
+          key={`${method37 ? `37-${sets.length}` : working.length === 0 ? `first-${sets.length}` : topset && working.length === 1 ? `backoff-${topKg}` : 'next'}-${fixed?.n ?? 0}`}
           exercise={exercise}
           initialWeight={initialWeight}
           initialReps={initialReps}
@@ -266,12 +301,13 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
           }}
         />
       )}
+      </div>
     </article>
   )
 }
 
 /** Serien der 3/7-Methode: je Serie fünf Felder mit 3 bis 7 Wdh., erledigte sind gefüllt. */
-function Rounds37({ working, rounds }: { working: SetEntry[]; rounds: number }) {
+function Rounds37({ working, rounds, onEdit }: { working: SetEntry[]; rounds: number; onEdit: (id: string) => void }) {
   const size = REPS_37.length
   const shown = Math.max(rounds, Math.ceil(working.length / size))
   const last = working.at(-1)
@@ -287,9 +323,15 @@ function Rounds37({ working, rounds }: { working: SetEntry[]; rounds: number }) 
             const text = s
               ? `${s.reps} von ${goal} Wdh. mit ${fmt(s.weightKg)} kg`
               : `${goal} Wdh. ${state === 'next' ? 'als Nächstes' : 'offen'}`
+            if (s)
+              return (
+                <button key={i} type="button" className={`mini-37 ${state}`} aria-label={`${text}, ändern`} onClick={() => onEdit(s.id)}>
+                  {s.reps}
+                </button>
+              )
             return (
               <span key={i} className={`mini-37 ${state}`} role="img" aria-label={text}>
-                {s?.reps ?? goal}
+                {goal}
               </span>
             )
           })}
@@ -364,6 +406,12 @@ function EntryForm(props: {
   const amount = props.timed ? Math.round(seconds) : reps
   const text = (kg: number) => formatSet(props.timed ? { weightKg: kg, reps: 0, seconds: amount } : { weightKg: kg, reps })
 
+  const times = (n: number, kg: number) => (n > 1 ? `${n} × ${text(kg)}` : text(kg))
+  const plannedText =
+    props.topset === 'pending'
+      ? `Top-Set ${text(weight)}${props.plannedLeft > 1 ? `, dann ${times(props.plannedLeft - 1, backoffWeight(weight, props.backoffPercent, step))}` : ''}`
+      : times(props.plannedLeft, weight)
+
   async function save() {
     if (amount <= 0 || saving || holding) return
     setSaving(true)
@@ -378,22 +426,9 @@ function EntryForm(props: {
   return (
     <>
       {props.plannedLeft > 0 && (
-        <ol className="sets planned" aria-label="Geplante Sätze">
-          {Array.from({ length: props.plannedLeft }, (_, i) => (
-            <li key={i}>
-              <span className="set-no">{props.setNumber + i}</span>
-              <span className="set-val muted">
-                {props.topset && <span className="small">{props.topset === 'pending' && i === 0 ? 'Top-Set' : 'Back-off'} · </span>}
-                {text(props.topset === 'pending' && i > 0 ? backoffWeight(weight, props.backoffPercent, step) : weight)}
-              </span>
-              {i === 0 && !holding && (
-                <button className="tick-button" aria-label={`Satz ${props.setNumber} mit ${text(weight)} abhaken`} onClick={save}>
-                  <Icon name="check" size={20} />
-                </button>
-              )}
-            </li>
-          ))}
-        </ol>
+        <p className="planned small muted">
+          Noch geplant: <strong>{plannedText}</strong>
+        </p>
       )}
       <div className="entry">
         <Stepper
@@ -428,11 +463,12 @@ function EntryForm(props: {
       )}
       {plates && props.exercise && (
         <div className="plates small">
+          <div className="plates-row">
           {weight <= barKg ? (
-            <span className="muted">{barKg > 0 ? 'Leere Stange' : 'Keine Scheiben'}</span>
-          ) : (
+              <span className="muted">{barKg > 0 ? 'Leere Stange' : 'Keine Scheiben'}</span>
+            ) : (
             <>
-              <span className="muted">Pro Seite:</span>
+              <span className="muted plates-label">Scheiben je Seite</span>
               {plates.plates.map((p, i) => (
                 <span key={i} className="plate" data-kg={p}>
                   {fmt(p)}
@@ -441,28 +477,12 @@ function EntryForm(props: {
               {plates.rest > 0 && <span className="muted">+ {fmt(plates.rest)} kg nicht steckbar</span>}
             </>
           )}
+          </div>
           <BarSelect exercise={props.exercise} standardKg={settings.barKg} />
         </div>
       )}
       {!props.timed && (mini === undefined || mini === REPS_37.length - 1) && (
-        <div className="rir" role="group" aria-label="Wiederholungen in Reserve">
-          <span className="muted small" aria-hidden="true">
-            RIR{props.rirTarget !== undefined ? ` (Ziel ${props.rirTarget})` : ''}
-          </span>
-          {[0, 1, 2, 3, 4].map((n) => (
-            <button
-              key={n}
-              type="button"
-              aria-pressed={rir === n}
-              aria-label={`${n}${n === 4 ? ' oder mehr' : ''} Wiederholungen in Reserve`}
-              className={rir === n ? 'chip active' : 'chip'}
-              onClick={() => setRir(rir === n ? undefined : n)}
-            >
-              {n}
-              {n === 4 ? '+' : ''}
-            </button>
-          ))}
-        </div>
+        <ReserveChips value={rir} goal={props.rirTarget} onChange={setRir} />
       )}
       <button className="big-button save-button" onClick={save} disabled={saving || holding}>
         <span>{mini !== undefined ? `${reps} Wdh. speichern` : `Satz ${props.setNumber} speichern`}</span>

@@ -68,7 +68,7 @@ it('zeigt in der Deload-Woche die halbierten Sätze', async () => {
   await db.plans.update(planId, { blockStartedAt: Date.now() - 22 * 86_400_000 })
   const { dialog } = await openPreview()
   expect(dialog.getByText(/^2 × 6–8 Wdh\./)).toBeTruthy()
-  expect(dialog.getByText(/^Deload-Woche: halbe Sätze/)).toBeTruthy()
+  expect(dialog.getByText(/^Leichtere Woche: halbe Sätze/)).toBeTruthy()
 })
 
 it('schätzt die Dauer aus Sätzen, Haltezeit und Pausen', () => {
