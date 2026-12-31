@@ -46,6 +46,16 @@ function topWeight(sets: SetEntry[]): number {
   return sets.reduce((m, s) => Math.max(m, s.weightKg), 0)
 }
 
+/**
+ * Mehr Wiederholungen als früher: insgesamt oder in denselben Sätzen.
+ * Wer nur weniger Sätze macht, in diesen aber stärker ist, stagniert nicht.
+ */
+function moreReps(before: SetEntry[], after: SetEntry[]): boolean {
+  const sum = (sets: SetEntry[]) => sets.reduce((n, s) => n + s.reps, 0)
+  const same = Math.min(before.length, after.length)
+  return sum(after) > sum(before) || sum(after.slice(0, same)) > sum(before.slice(0, same))
+}
+
 /** Schritt, um den die Haltezeit steigt */
 const SECONDS_STEP = 5
 
@@ -71,7 +81,7 @@ function suggestTimed(
   if (!last) return make('start', target?.targetWeightKg ?? 0, min, ' zum Start, sauber halten')
 
   const top = topWeight(last)
-  if (opts.deload) return make('deload', top, min, ': Deload-Woche, weniger Sätze und locker bleiben')
+  if (opts.deload) return make('deload', top, min, ': leichtere Woche, weniger Sätze und locker bleiben')
 
   const atTop = last.filter((s) => s.weightKg === top)
   const held = Math.min(...atTop.map((s) => s.seconds!))
@@ -124,7 +134,7 @@ export function suggestNext(
       kind: 'deload',
       weightKg: w,
       reps: repMin,
-      text: `Deload-Woche: ${inc === 0 ? '' : `${fmt(w)} kg × `}${repMin}, weniger Sätze und locker bleiben`,
+      text: `Leichtere Woche: ${inc === 0 ? '' : `${fmt(w)} kg × `}${repMin}, weniger Sätze und locker bleiben`,
     }
   }
 
@@ -167,16 +177,14 @@ export function suggestNext(
   const recent = sessions.slice(-3)
   if (recent.length === 3) {
     const tops = recent.map(topWeight)
-    const repsAtTop = recent.map((s, i) => s.filter((x) => x.weightKg === tops[i]).reduce((sum, x) => sum + x.reps, 0))
     const sameWeight = tops.every((t) => t === tops[0])
-    const noGain = repsAtTop[2] <= repsAtTop[0]
-    if (sameWeight && noGain) {
+    if (sameWeight && !moreReps(recent[0].filter((s) => s.weightKg === tops[0]), recent[2].filter((s) => s.weightKg === tops[0]))) {
       const w = Math.max(inc, roundTo(top * 0.9, inc))
       return {
         kind: 'deload',
         weightKg: w,
         reps: repMax,
-        text: `Deload: ${fmt(w)} kg × ${repMax}, seit 3 Trainings kein Fortschritt`,
+        text: `Heute leichter, ${fmt(w)} kg × ${repMax}: seit 3 Trainings kein Fortschritt`,
       }
     }
   }
@@ -228,7 +236,7 @@ function suggest37(
   const lighter = Math.max(inc, roundTo(top * 0.9, inc || 1))
   if (opts.deload) {
     const w = inc === 0 ? top : lighter
-    return { kind: 'deload', weightKg: w, reps, text: `Deload-Woche: ${inc === 0 ? '' : `${fmt(w)} kg, `}weniger Serien und locker bleiben` }
+    return { kind: 'deload', weightKg: w, reps, text: `Leichtere Woche: ${inc === 0 ? '' : `${fmt(w)} kg, `}weniger Serien und locker bleiben` }
   }
 
   const done = (s?: SetEntry[]) => !!s && s[0].weightKg === top && completed37(s, target.sets)
@@ -241,9 +249,8 @@ function suggest37(
   }
 
   const recent = sessions.slice(-3)
-  const total = (s: SetEntry[]) => s.reduce((sum, x) => sum + x.reps, 0)
-  if (inc > 0 && recent.length === 3 && recent.every((s) => topWeight(s) === top) && total(recent[2]) <= total(recent[0])) {
-    return { kind: 'deload', weightKg: lighter, reps, text: `Deload: ${fmt(lighter)} kg, seit 3 Trainings kein Fortschritt` }
+  if (inc > 0 && recent.length === 3 && recent.every((s) => topWeight(s) === top) && !moreReps(recent[0], recent[2])) {
+    return { kind: 'deload', weightKg: lighter, reps, text: `Heute leichter, ${fmt(lighter)} kg: seit 3 Trainings kein Fortschritt` }
   }
   return { kind: 'halten', weightKg: top, reps, text: `${inc === 0 ? '' : `${fmt(top)} kg halten, `}Ziel: ${REPS_37.join('-')} in jeder Serie voll schaffen` }
 }

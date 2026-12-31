@@ -51,7 +51,7 @@ export default function PlanDayList({
           {block && (
             <p className={block.deload ? 'block-week deload' : 'block-week'}>
               {plan.name}: Woche {block.week} von {block.of}
-              {block.deload && ' · Deload-Woche: halbe Sätze, etwa 10 % weniger Gewicht'}
+              {block.deload && ' · Leichtere Woche: halbe Sätze, etwa 10 % weniger Gewicht'}
             </p>
           )}
           {shown.map(({ day, count }) => (

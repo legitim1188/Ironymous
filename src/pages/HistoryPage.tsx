@@ -13,7 +13,7 @@ import { describeTarget } from '../lib/plan'
 import { makeLoads } from '../lib/load'
 import { sessionMinutes } from '../lib/summary'
 import { AddPastExercise, AddPastSetButton, PastSessionForm } from '../components/PastSession'
-import { isTimed } from '../lib/timed'
+import { isTimed, formatReserve } from '../lib/timed'
 
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -113,7 +113,7 @@ function TrainingHistory() {
               <span className="row-toggle-main">
                 <strong>
                   {(s.planDayId && data.days.get(s.planDayId)) || 'Freies Training'}
-                  {s.deload === 1 && <span className="pill deload-pill">Deload</span>}
+                  {s.deload === 1 && <span className="pill deload-pill">Leichtere Woche</span>}
                 </strong>
                 <span className="muted small">{fmtDate(s.startedAt)}</span>
               </span>
@@ -237,7 +237,7 @@ function SetRow({ set, index }: { set: SetEntry; index: number }) {
         × <input aria-label={timed ? 'Zeit in Sekunden' : 'Wiederholungen'} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} onBlur={save} />
         {timed && ' s'}
       </td>
-      <td className="muted">{set.rir !== undefined ? `RIR ${set.rir}` : ''}</td>
+      <td className="muted">{set.rir !== undefined ? formatReserve(set.rir) : ''}</td>
       <td>
         <button className="icon-button" aria-label={`Satz ${index} löschen`} onClick={() => {
             void deleteSet(set.id)

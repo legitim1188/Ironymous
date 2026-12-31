@@ -92,7 +92,7 @@ export default function PlanDaySheet({
                 Training hinzu.
               </p>
             )}
-            {data.deload && <p className="block-week deload">Deload-Woche: halbe Sätze, etwa 10 % weniger Gewicht</p>}
+            {data.deload && <p className="block-week deload">Leichtere Woche: halbe Sätze, etwa 10 % weniger Gewicht</p>}
             <ol className="day-exercises">
               {items.map(({ target, exercise, last }) => (
                 <li key={target.exerciseId}>

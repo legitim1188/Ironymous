@@ -104,7 +104,7 @@ export function backoffWeight(topKg: number, percent = 10, step = 2.5): number {
   return Math.max(0, Math.round((topKg * (1 - percent / 100)) / s) * s)
 }
 
-/** Kurzer Text der Sollwerte, z. B. „1 Top-Set + 2 × 8–12 (−10 %), RIR 2“ oder bei Übungen auf Zeit „3 × 30–60 s“. */
+/** Kurzer Text der Sollwerte, z. B. „1 Top-Set + 2 × 8–12 (−10 %), 2 in Reserve“ oder bei Übungen auf Zeit „3 × 30–60 s“. */
 export function describeTarget(
   t: Pick<ExerciseTarget, 'sets' | 'repMin' | 'repMax' | 'scheme' | 'backoffPercent' | 'rirTarget' | 'targetWeightKg' | 'secMin' | 'secMax'>,
   timed = false,
@@ -121,7 +121,7 @@ export function describeTarget(
       ? `1 Top-Set${t.sets > 1 ? ` + ${t.sets - 1} Back-off (−${t.backoffPercent ?? 10} %)` : ''}, ${reps} Wdh.`
       : `${t.sets} × ${reps} Wdh.`
   if (t.targetWeightKg) text += `, Ziel ${t.targetWeightKg.toLocaleString('de-DE')} kg`
-  if (t.rirTarget !== undefined) text += `, RIR ${t.rirTarget}`
+  if (t.rirTarget !== undefined) text += `, ${t.rirTarget} in Reserve`
   return text
 }
 

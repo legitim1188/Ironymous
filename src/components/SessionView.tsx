@@ -158,7 +158,7 @@ export default function SessionView({ session, onFinished }: { session: Session;
           <h1>{dayName ?? 'Freies Training'}</h1>
           <p className="muted small">
             Seit {started} Uhr · {working} {working === 1 ? 'Satz' : 'Sätze'}
-            {session.deload === 1 && <span className="pill deload-pill">Deload-Woche</span>}
+            {session.deload === 1 && <span className="pill deload-pill">Leichtere Woche</span>}
           </p>
         </div>
         <div className="session-actions">
