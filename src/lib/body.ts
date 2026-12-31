@@ -2,7 +2,7 @@ import type { Measurement, Session, SetEntry } from '../db/types'
 import type { Loads } from './load'
 import { weekStart, weeklySummary } from './stats'
 
-/** Auswählbare Zeiträume im Dashboard und bei den Körperwerten. */
+/** Auswählbare Zeiträume bei den Körperwerten (Verlauf → Körper). */
 export const RANGES = [
   { weeks: 4, label: '4 Wochen' },
   { weeks: 13, label: '3 Monate' },

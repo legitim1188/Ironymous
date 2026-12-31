@@ -44,7 +44,7 @@ export default function BodyCharts({ measurements, sessions, sets, exercises, we
     [exercise, sessions, sets, from, to, timed, loads],
   )
   const bars = metric === 'sessions' ? 'sessions' : 'volume'
-  const rangeLabel = RANGES.find((r) => r.weeks === weeks)?.label ?? ''
+  const rangeLabel = RANGES.find((r) => r.weeks === weeks)?.label ?? `${weeks} Wochen`
 
   const step = Math.ceil(weeks / 5)
   const ticks = training.filter((_, i) => i % step === 0).map((w) => w.start)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Exercise, Session, SetEntry } from '../db/types'
-import { exerciseHistory, personalRecords, weekStart, weeklySummary } from './stats'
+import { exerciseHistory, personalRecords, sumWeeks, weekStart, weeklySummary } from './stats'
 
 const DAY = 86_400_000
 const now = new Date('2026-12-18T12:00:00').getTime() // Freitag
@@ -35,6 +35,15 @@ describe('Statistik', () => {
     expect(weeks).toHaveLength(12)
     expect(weeks.at(-1)).toMatchObject({ sessions: 1, volume: 80 * 6 + 77.5 * 8 })
     expect(weeks.reduce((s, w) => s + w.sessions, 0)).toBe(3)
+  })
+
+  it('fasst Trainings und Volumen je Zeitraum zusammen', () => {
+    const weeks = weeklySummary(sessions, sets, 52, now)
+    const thisWeek = 80 * 6 + 77.5 * 8
+    expect(sumWeeks(weeks, 1)).toEqual({ start: weekStart(now), sessions: 1, volume: thisWeek })
+    expect(sumWeeks(weeks, 3)).toMatchObject({ sessions: 2, volume: thisWeek + 75 * 8 })
+    expect(sumWeeks(weeks, 4)).toMatchObject({ sessions: 2, volume: thisWeek + 75 * 8 })
+    expect(sumWeeks(weeks, 52)).toMatchObject({ sessions: 3, volume: thisWeek + 75 * 8 + 70 * 8 })
   })
 
   it('baut den Verlauf je Übung ohne Aufwärmsätze', () => {

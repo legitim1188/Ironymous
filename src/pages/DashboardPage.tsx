@@ -4,11 +4,10 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
 import { listMeasurements } from '../db/repo'
-import { exerciseHistory, muscleHeatmap, personalRecords, weeklySummary } from '../lib/stats'
+import { exerciseHistory, muscleHeatmap, personalRecords, SUMMARY_RANGES, sumWeeks, weeklySummary } from '../lib/stats'
 import { activeTargets, nextSuggestion } from '../lib/coach'
 import { makeLoads } from '../lib/load'
 import { formatSeconds, formatSet, isTimed } from '../lib/timed'
-import { RANGES } from '../lib/body'
 import PlanReview from '../components/PlanReview'
 import BodyCharts from '../components/BodyCharts'
 import { useChartColors } from '../lib/useChartColors'
@@ -19,7 +18,9 @@ const kg = (n: number) => `${n.toLocaleString('de-DE')} kg`
 
 export default function DashboardPage() {
   const c = useChartColors()
-  const [range, setRange] = useState<number>(13)
+  const [range, setRange] = useState<number>(1)
+  // Eine einzelne Woche ergibt keine Kurve, deshalb zeigen die Diagramme dann vier Wochen
+  const chartWeeks = range === 1 ? 4 : range
   const [groupFilter, setGroupFilter] = useState<string>('')
   const data = useLiveQuery(async () => ({
     sessions: (await db.sessions.toArray()).filter((s) => !s.deleted && s.endedAt),
@@ -31,8 +32,8 @@ export default function DashboardPage() {
     planExercises: await db.planExercises.toArray(),
   }))
   const loads = useMemo(() => makeLoads(data?.exercises ?? [], data?.measurements ?? []), [data])
-  const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets, range, undefined, loads) : []), [data, range, loads])
-  const heat = useMemo(() => (data ? muscleHeatmap(data.exercises, data.sessions, data.sets, range) : undefined), [data, range])
+  const weeks = useMemo(() => (data ? weeklySummary(data.sessions, data.sets, chartWeeks, undefined, loads) : []), [data, chartWeeks, loads])
+  const heat = useMemo(() => (data ? muscleHeatmap(data.exercises, data.sessions, data.sets, chartWeeks) : undefined), [data, chartWeeks])
   const allRecords = useMemo(() => (data ? personalRecords(data.exercises, data.sessions, data.sets, undefined, loads) : []), [data, loads])
   const records = groupFilter ? allRecords.filter((r) => r.exercise.muscleGroup === groupFilter) : allRecords
   const groups = [...new Set(allRecords.map((r) => r.exercise.muscleGroup))]
@@ -56,9 +57,9 @@ export default function DashboardPage() {
 
   if (!data) return <Skeleton rows={4} />
 
-  const thisWeek = weeks.at(-1)
-  const inRange = weeks.reduce((s, w) => s + w.sessions, 0)
-  const rangeLabel = RANGES.find((r) => r.weeks === range)?.label ?? ''
+  const total = sumWeeks(weeks, range)
+  const period = SUMMARY_RANGES.find((r) => r.weeks === range)?.period ?? ''
+  const rangeLabel = `Letzte ${chartWeeks} Wochen`
   const lastSession = data.sessions.reduce<number | undefined>((m, s) => Math.max(m ?? 0, s.startedAt), undefined)
   const heatMax = Math.max(1, ...(heat?.rows.flatMap((r) => r.counts) ?? [1]))
 
@@ -79,7 +80,7 @@ export default function DashboardPage() {
       <div className="page-head">
         <h1>Dashboard</h1>
         <div className="segmented" role="radiogroup" aria-label="Zeitraum">
-          {RANGES.map((r) => (
+          {SUMMARY_RANGES.map((r) => (
             <button
               key={r.weeks}
               role="radio"
@@ -92,10 +93,12 @@ export default function DashboardPage() {
           ))}
         </div>
       </div>
+      <p className="muted small summary-period">
+        {period}, seit {new Date(total.start).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+      </p>
       <div className="tiles">
-        <Tile label="Trainings diese Woche" value={String(thisWeek?.sessions ?? 0)} />
-        <Tile label={`Trainings in ${rangeLabel}`} value={String(inRange)} />
-        <Tile label="Volumen diese Woche" value={kg(thisWeek?.volume ?? 0)} />
+        <Tile label="Trainings" value={String(total.sessions)} />
+        <Tile label="Volumen" value={kg(total.volume)} />
         <Tile label="Letztes Training" value={lastSession ? dateShort(lastSession) : '–'} />
       </div>
 
@@ -172,13 +175,13 @@ export default function DashboardPage() {
       </div>
 
       {data.measurements.length > 0 && (
-        <BodyCharts measurements={data.measurements} sessions={data.sessions} sets={data.sets} exercises={data.exercises} weeks={range} />
+        <BodyCharts measurements={data.measurements} sessions={data.sessions} sets={data.sets} exercises={data.exercises} weeks={chartWeeks} />
       )}
 
       {heat && heat.rows.length > 0 && (
         <div className="panel">
           <h3>Sätze pro Muskelgruppe</h3>
-          <p className="muted small">Arbeitssätze je Woche, {rangeLabel}. Je kräftiger, desto mehr Sätze.</p>
+          <p className="muted small">Arbeitssätze je Woche, {rangeLabel.replace('Letzte', 'letzte')}. Je kräftiger, desto mehr Sätze.</p>
           <div className="heatmap" style={{ gridTemplateColumns: `7rem repeat(${heat.weekStarts.length}, minmax(0, 1fr)) 3rem` }} role="table" aria-label="Sätze pro Muskelgruppe und Woche">
             {heat.rows.map((row) => (
               <div key={row.group} className="heat-row" role="row">
