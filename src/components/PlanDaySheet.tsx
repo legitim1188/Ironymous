@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { getLastSetsForExercise, getPlanExercises } from '../db/repo'
+import { getCoachBasis, getLastSetsForExercise, getPlanExercises } from '../db/repo'
+import { suggestNext } from '../lib/coach'
 import { format37 } from '../lib/method37'
 import { blockWeek, describeTarget, estimateMinutes, snapshotTargets } from '../lib/plan'
 import { compactSets, isTimed } from '../lib/timed'
@@ -26,11 +27,17 @@ export default function PlanDaySheet({
     // Dieselbe Kopie wie beim Start, damit Vorschau und Training übereinstimmen
     const targets = snapshotTargets(await getPlanExercises(planDayId), deload)
     const items = await Promise.all(
-      targets.map(async (target) => ({
-        target,
-        exercise: await db.exercises.get(target.exerciseId),
-        last: (await getLastSetsForExercise(target.exerciseId)).filter((s) => !s.warmup),
-      })),
+      targets.map(async (target) => {
+        const exercise = await db.exercises.get(target.exerciseId)
+        const { history, pauseDays } = await getCoachBasis(target.exerciseId)
+        return {
+          target,
+          exercise,
+          last: (await getLastSetsForExercise(target.exerciseId)).filter((s) => !s.warmup),
+          // Derselbe Vorschlag, mit dem das Training die Sätze vorbelegt
+          today: suggestNext(history, target, exercise, { deload, pauseDays }),
+        }
+      }),
     )
     const lastSession = (await db.sessions.toArray())
       .filter((s) => s.planDayId === planDayId && s.endedAt && !s.deleted)
@@ -94,7 +101,7 @@ export default function PlanDaySheet({
             )}
             {data.deload && <p className="block-week deload">Deload-Woche: halbe Sätze, etwa 10 % weniger Gewicht</p>}
             <ol className="day-exercises">
-              {items.map(({ target, exercise, last }) => (
+              {items.map(({ target, exercise, last, today }) => (
                 <li key={target.exerciseId}>
                   <span className="day-exercise-name">{exercise?.name ?? 'Unbekannte Übung'}</span>
                   <span>{describeTarget(target, isTimed(exercise))}</span>
@@ -109,6 +116,9 @@ export default function PlanDaySheet({
                     </span>
                   )}
                   {exercise?.note && <span className="small">Notiz: {exercise.note}</span>}
+                  <span className={`coach-hint day-today ${today.kind}`}>
+                    <strong>Heute:</strong> {today.text}
+                  </span>
                   {last.length > 0 && (
                     <span className="muted small">
                       Letztes Mal: {last.every((s) => s.scheme === '3-7') ? format37(last) : compactSets(last)}

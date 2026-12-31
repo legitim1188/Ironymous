@@ -9,6 +9,7 @@ import type { Equipment, Exercise, ExerciseTarget, MuscleGroup, Plan, PlanDay, P
  * Doppelte Progression: erst Wiederholungen bis zum oberen Ende der Spanne steigern,
  * dann das Gewicht erhöhen und wieder am unteren Ende anfangen.
  * Nach drei Trainings ohne Fortschritt schlägt er einen Deload um etwa 10 % vor.
+ * Nach einer langen Pause steigt er leichter ein und führt danach zügig zum alten Gewicht zurück.
  */
 
 export type SuggestionKind = 'start' | 'steigern' | 'wiederholungen' | 'halten' | 'deload'
@@ -46,6 +47,55 @@ function topWeight(sets: SetEntry[]): number {
   return sets.reduce((m, s) => Math.max(m, s.weightKg), 0)
 }
 
+const DAY = 86_400_000
+/** Ab so vielen Tagen ohne eine Übung steigt der Coach leichter ein, nach einer sehr langen Pause noch leichter */
+const PAUSE_DAYS = 21
+const LONG_PAUSE_DAYS = 56
+
+export interface SuggestOptions {
+  /** Leichtere Woche im Trainingsblock */
+  deload?: boolean
+  /** Tage seit dem letzten Training dieser Übung (siehe pauseDays) */
+  pauseDays?: number
+}
+
+/** Volle Tage seit dem letzten Arbeitssatz, auch aus Deload-Trainings. Ohne Sätze 0. */
+export function pauseDays(sets: Pick<SetEntry, 'createdAt' | 'warmup'>[], now = Date.now()): number {
+  const last = sets.reduce((m, s) => (s.warmup ? m : Math.max(m, s.createdAt)), 0)
+  return last ? Math.max(0, Math.floor((now - last) / DAY)) : 0
+}
+
+/** Anteil der letzten Leistung zum Wiedereinstieg, ohne lange Pause undefined */
+function comebackShare(days = 0): number | undefined {
+  if (days < PAUSE_DAYS) return undefined
+  return days < LONG_PAUSE_DAYS ? 0.9 : 0.8
+}
+
+/** Leichteres Gewicht zum Wiedereinstieg: mindestens ein Schritt weniger, aber nicht unter `min` */
+function comebackWeight(top: number, share: number, inc: number, min: number): number {
+  return Math.max(min, Math.min(top - inc, roundTo(top * share, inc)))
+}
+
+const comebackNote = (days: number) => `: leichter einsteigen nach ${Math.floor(days / 7)} Wochen Pause`
+
+/**
+ * Nach dem Wiedereinstieg: nächstes Gewicht auf dem Weg zurück, in Schritten von etwa 10 %.
+ * undefined, wenn es keine lange Pause gab oder das alte Gewicht wieder erreicht ist.
+ */
+function returnWeight(sessions: SetEntry[][], inc: number): { weightKg: number; before: number } | undefined {
+  const start = sessions.findLastIndex(
+    (s, i) => i > 0 && pauseDays(sessions[i - 1], Math.min(...s.map((x) => x.createdAt))) >= PAUSE_DAYS,
+  )
+  if (start < 1 || inc === 0) return undefined
+  const before = topWeight(sessions[start - 1])
+  if (sessions.slice(start).some((s) => topWeight(s) >= before)) return undefined
+  const top = topWeight(sessions.at(-1)!)
+  return { weightKg: Math.min(before, Math.max(top + inc, roundTo(top * 1.1, inc))), before }
+}
+
+const returnNote = (r: { weightKg: number; before: number }) =>
+  r.weightKg === r.before ? 'zurück zum Gewicht vor der Pause' : `weiter zurück Richtung ${fmt(r.before)} kg`
+
 /** Schritt, um den die Haltezeit steigt */
 const SECONDS_STEP = 5
 
@@ -57,7 +107,7 @@ function suggestTimed(
   history: SetEntry[][],
   target: Target | undefined,
   exercise: Pick<Exercise, 'equipment' | 'muscleGroup'>,
-  opts: { deload?: boolean },
+  opts: SuggestOptions,
 ): Suggestion {
   const { min, max } = secondsRange(target)
   const last = history.map((g) => g.filter((s) => !s.warmup && (s.seconds ?? 0) > 0)).filter((g) => g.length > 0).at(-1)
@@ -71,6 +121,13 @@ function suggestTimed(
   if (!last) return make('start', target?.targetWeightKg ?? 0, min, ' zum Start, sauber halten')
 
   const top = topWeight(last)
+  const share = comebackShare(opts.pauseDays)
+  if (share) {
+    const note = comebackNote(opts.pauseDays!)
+    if (top > 0) return make('deload', comebackWeight(top, share, increment(exercise.equipment, exercise.muscleGroup) || EXTRA_STEP, 0), min, note)
+    const before = Math.min(...last.map((s) => s.seconds!))
+    return make('deload', 0, Math.max(SECONDS_STEP, roundTo(before * share, SECONDS_STEP)), note)
+  }
   if (opts.deload) return make('deload', top, min, ': Deload-Woche, weniger Sätze und locker bleiben')
 
   const atTop = last.filter((s) => s.weightKg === top)
@@ -94,7 +151,7 @@ export function suggestNext(
   history: SetEntry[][],
   target?: Target,
   exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'> & Partial<Pick<Exercise, 'name' | 'timed'>>,
-  opts: { deload?: boolean } = {},
+  opts: SuggestOptions = {},
 ): Suggestion {
   if (exercise && isTimed(exercise)) return suggestTimed(history, target, exercise, opts)
   if (is37(target)) return suggest37(history, target!, exercise, opts)
@@ -116,6 +173,18 @@ export function suggestNext(
   const top = topWeight(last)
   // Mit Zusatzgewicht wird auch eine Körpergewichtsübung über das Gewicht gesteigert
   const inc = increment(exercise?.equipment, exercise?.muscleGroup) || (top > 0 ? EXTRA_STEP : 0)
+
+  // Lange Pause: leichter einsteigen, auch wenn beim letzten Mal eine Steigerung fällig war
+  const share = comebackShare(opts.pauseDays)
+  if (share) {
+    const note = comebackNote(opts.pauseDays!)
+    if (inc === 0) {
+      const reps = Math.max(1, Math.floor(Math.min(...last.map((s) => s.reps)) * share))
+      return { kind: 'deload', weightKg: top, reps, text: `${reps} Wdh. pro Satz${note}` }
+    }
+    const w = comebackWeight(top, share, inc, exercise?.equipment === 'Körpergewicht' ? 0 : inc)
+    return { kind: 'deload', weightKg: w, reps: repMin, text: `${w > 0 ? `${fmt(w)} kg × ${repMin}` : `${repMin} Wdh. ohne Zusatzgewicht`}${note}` }
+  }
 
   // Deload-Woche: weniger Gewicht, halbe Sätze, Progression pausiert
   if (opts.deload) {
@@ -150,6 +219,10 @@ export function suggestNext(
     }
     return { kind: 'wiederholungen', weightKg: top, reps, text: `${reps} Wdh. pro Satz anpeilen` }
   }
+
+  // Nach dem leichteren Einstieg reicht das untere Ende der Spanne für den nächsten Schritt zurück
+  const back = atTop.length >= neededSets && minReps >= repMin ? returnWeight(sessions, inc) : undefined
+  if (back) return { kind: 'steigern', weightKg: back.weightKg, reps: repMin, text: `${fmt(back.weightKg)} kg × ${repMin}: ${returnNote(back)}` }
 
   // Alle Sätze am oberen Ende geschafft: Gewicht hoch
   if (atTop.length >= neededSets && minReps >= repMax) {
@@ -191,7 +264,7 @@ export function suggestNext(
     kind: 'wiederholungen',
     weightKg: top,
     reps,
-    text: `${fmt(top)} kg × ${reps}: eine Wiederholung mehr als letztes Mal`,
+    text: `${fmt(top)} kg × ${reps}${minReps < repMax ? ': eine Wiederholung mehr als letztes Mal' : ' in jedem geplanten Satz'}`,
   }
 }
 
@@ -203,7 +276,7 @@ function suggest37(
   history: SetEntry[][],
   target: Target,
   exercise?: Pick<Exercise, 'equipment' | 'muscleGroup'>,
-  opts: { deload?: boolean } = {},
+  opts: SuggestOptions = {},
 ): Suggestion {
   const reps = REPS_37[0]
   const inc = increment(exercise?.equipment, exercise?.muscleGroup)
@@ -225,6 +298,11 @@ function suggest37(
   }
 
   const top = topWeight(last)
+  const share = comebackShare(opts.pauseDays)
+  if (share) {
+    const w = inc === 0 ? top : comebackWeight(top, share, inc, inc)
+    return { kind: 'deload', weightKg: w, reps, text: `${inc === 0 ? 'Locker' : `${fmt(w)} kg`}${comebackNote(opts.pauseDays!)}` }
+  }
   const lighter = Math.max(inc, roundTo(top * 0.9, inc || 1))
   if (opts.deload) {
     const w = inc === 0 ? top : lighter
@@ -233,6 +311,8 @@ function suggest37(
 
   const done = (s?: SetEntry[]) => !!s && s[0].weightKg === top && completed37(s, target.sets)
   if (done(last)) {
+    const back = returnWeight(sessions, inc)
+    if (back) return { kind: 'steigern', weightKg: back.weightKg, reps, text: `${fmt(back.weightKg)} kg: ${returnNote(back)}` }
     if (!done(sessions.at(-2))) {
       return { kind: 'halten', weightKg: top, reps, text: `${inc === 0 ? 'Alles' : `${fmt(top)} kg`} voll geschafft. Noch einmal so, dann wird gesteigert` }
     }
@@ -287,10 +367,11 @@ export function activeTargets(data: Pick<CoachData, 'plans' | 'planDays' | 'plan
 }
 
 /** Vorschlag fürs nächste Training, nach denselben Regeln wie im Training: Deload-Trainings zählen nicht. */
-export function nextSuggestion(exercise: Exercise, data: Pick<CoachData, 'sessions' | 'sets'>, planned?: { target: PlanExercise; deload: boolean }): Suggestion {
-  const done = new Set(data.sessions.filter((s) => !s.deleted && s.endedAt && s.deload !== 1).map((s) => s.id))
-  const sets = data.sets.filter((s) => !s.deleted && !s.warmup && s.exerciseId === exercise.id && done.has(s.sessionId))
-  return suggestNext(groupBySession(sets, 8), planned?.target, exercise, { deload: planned?.deload })
+export function nextSuggestion(exercise: Exercise, data: Pick<CoachData, 'sessions' | 'sets'>, planned?: { target: PlanExercise; deload: boolean }, now = Date.now()): Suggestion {
+  const done = new Map(data.sessions.filter((s) => !s.deleted && s.endedAt).map((s) => [s.id, s]))
+  const all = data.sets.filter((s) => !s.deleted && !s.warmup && s.exerciseId === exercise.id && done.has(s.sessionId))
+  const sets = all.filter((s) => done.get(s.sessionId)!.deload !== 1)
+  return suggestNext(groupBySession(sets, 8), planned?.target, exercise, { deload: planned?.deload, pauseDays: pauseDays(all, now) })
 }
 
 const day = (ms: number) => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -362,6 +443,7 @@ export function buildSummary(data: CoachData, now = Date.now(), weeks = 8): stri
       groups.filter((g) => !deloadIds.has(g[0].sessionId)),
       pe,
       ex,
+      { pauseDays: pauseDays(exSets, now) },
     )
     lines.push(`- ${ex.name} [${ex.muscleGroup}, ${ex.equipment}${isTimed(ex) ? ', auf Zeit' : ''}]: ${parts.join(' | ')} → ${sug.text}`)
   }

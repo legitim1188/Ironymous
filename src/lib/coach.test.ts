@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSummary, groupBySession, increment, suggestNext } from './coach'
+import { buildSummary, groupBySession, increment, nextSuggestion, pauseDays, suggestNext } from './coach'
 import type { SetEntry } from '../db/types'
 
 let n = 0
@@ -58,6 +58,59 @@ describe('suggestNext', () => {
     expect(increment('Kabelzug', 'Trizeps')).toBe(1.25)
     expect(increment('Kurzhantel', 'Brust')).toBe(2)
     expect(increment('Körpergewicht', 'Rücken')).toBe(0)
+  })
+})
+
+describe('Wiedereinstieg nach langer Pause', () => {
+  const DAY = 86_400_000
+  const day = (d: number, kg: number, reps: number, count = 3) =>
+    Array.from({ length: count }, () => set(`d${d}`, kg, reps, { createdAt: (d + 1) * DAY }))
+
+  it('steigt ab 3 Wochen leichter ein, statt zu steigern', () => {
+    const h = [day(0, 60, 12)]
+    expect(suggestNext(h, target, bench, { pauseDays: 20 })).toMatchObject({ kind: 'steigern', weightKg: 62.5 })
+    expect(suggestNext(h, target, bench, { pauseDays: 21 })).toMatchObject({ kind: 'deload', weightKg: 55, reps: 8, text: '55 kg × 8: leichter einsteigen nach 3 Wochen Pause' })
+    expect(suggestNext(h, target, bench, { pauseDays: 60 })).toMatchObject({ weightKg: 47.5 })
+  })
+
+  it('geht auch bei kleinen Gewichten mindestens einen Schritt runter', () => {
+    const s = suggestNext([day(0, 6, 10)], target, { equipment: 'Kurzhantel', muscleGroup: 'Schultern' }, { pauseDays: 25 })
+    expect(s.weightKg).toBe(4)
+  })
+
+  it('senkt bei Körpergewicht die Wiederholungen, mit Zusatzgewicht das Gewicht', () => {
+    const pullup = { equipment: 'Körpergewicht' as const, muscleGroup: 'Rücken' as const }
+    expect(suggestNext([day(0, 0, 10)], target, pullup, { pauseDays: 25 })).toMatchObject({ weightKg: 0, reps: 9 })
+    expect(suggestNext([day(0, 2.5, 10)], target, pullup, { pauseDays: 25 })).toMatchObject({ weightKg: 0, reps: 8, text: expect.stringContaining('ohne Zusatzgewicht') })
+  })
+
+  it('verkürzt die Haltezeit und senkt das Gewicht bei 3/7', () => {
+    const plank = { name: 'Plank', timed: 1 as const, equipment: 'Körpergewicht' as const, muscleGroup: 'Bauch' as const }
+    const hold = [set('a', 0, 0, { seconds: 60 })]
+    expect(suggestNext([hold], { ...target, secMin: 30, secMax: 60 }, plank, { pauseDays: 25 })).toMatchObject({ seconds: 55 })
+    const mini = [3, 4, 5, 6, 7].map((r) => set('a', 50, r, { scheme: '3-7' }))
+    expect(suggestNext([mini], { ...target, sets: 1, scheme: '3-7' }, bench, { pauseDays: 25 })).toMatchObject({ kind: 'deload', weightKg: 45 })
+  })
+
+  it('führt nach dem Einstieg zügig zum alten Gewicht zurück', () => {
+    expect(suggestNext([day(0, 60, 12), day(25, 55, 8)], target, bench)).toMatchObject({ kind: 'steigern', weightKg: 60, reps: 8, text: '60 kg × 8: zurück zum Gewicht vor der Pause' })
+    expect(suggestNext([day(0, 100, 8), day(70, 80, 8)], target, bench)).toMatchObject({ weightKg: 87.5, text: expect.stringContaining('Richtung 100 kg') })
+    expect(suggestNext([day(0, 100, 8), day(70, 80, 8), day(73, 87.5, 8)], target, bench).weightKg).toBe(97.5)
+    // Zu schwer: erst einmal halten
+    expect(suggestNext([day(0, 60, 12), day(25, 55, 6)], target, bench)).toMatchObject({ kind: 'halten', weightKg: 55 })
+    // Altes Gewicht wieder erreicht: normale Steigerung
+    expect(suggestNext([day(0, 60, 12), day(25, 55, 8), day(28, 60, 8)], target, bench)).toMatchObject({ kind: 'wiederholungen', weightKg: 60, reps: 9 })
+  })
+
+  it('zählt Deload-Trainings als Training, Aufwärmsätze nicht', () => {
+    const now = 40 * DAY
+    expect(pauseDays([], now)).toBe(0)
+    expect(pauseDays([...day(9, 60, 8), set('w', 20, 10, { warmup: 1, createdAt: 39 * DAY })], now)).toBe(30)
+    const ex = { id: 'ex', name: 'Bankdrücken', ...bench, updatedAt: 0, deleted: 0 as const }
+    const session = (id: string, d: number, deload?: 1) => ({ id, startedAt: d * DAY, endedAt: d * DAY + 1, exerciseIds: ['ex'], deload, updatedAt: 0, deleted: 0 as const })
+    const data = { sessions: [session('d9', 10), session('d29', 30, 1)], sets: [...day(9, 60, 12), ...day(29, 55, 8)] }
+    expect(nextSuggestion(ex as never, data, undefined, now)).toMatchObject({ kind: 'steigern', weightKg: 62.5 })
+    expect(nextSuggestion(ex as never, { ...data, sessions: data.sessions.slice(0, 1) }, undefined, now)).toMatchObject({ kind: 'deload', weightKg: 55 })
   })
 })
 

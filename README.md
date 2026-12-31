@@ -39,7 +39,7 @@ npm run build    # Produktions-Build inkl. Service Worker
 
 ## Coach (Phase 3)
 
-- **Regel-Coach** (auf dem Gerät): doppelte Progression. Sind alle Sätze am oberen Ende der Spanne, schlägt er mehr Gewicht vor, nach drei Trainings ohne Fortschritt einen Deload um etwa 10 %. Sichtbar im Training und im Dashboard.
+- **Regel-Coach** (auf dem Gerät): doppelte Progression. Sind alle Sätze am oberen Ende der Spanne, schlägt er mehr Gewicht vor, nach drei Trainings ohne Fortschritt einen Deload um etwa 10 %. Wer eine Übung mindestens 3 Wochen nicht gemacht hat, steigt etwa 10 % leichter ein, ab 8 Wochen etwa 20 %, und geht danach in Schritten von etwa 10 % zurück zum alten Gewicht. Sichtbar in der Vorschau des Plantags, im Training und im Dashboard.
 - **Plan-Check** (auf dem Gerät, `src/lib/review.ts`): schlägt nach dem Training, auf der Trainingsseite und im Dashboard Planänderungen vor, etwa bei dreimal getauschten oder ausgelassenen Übungen, nie geschafften Sätzen, Stagnation oder zu wenigen Sätzen pro Woche. „Nicht jetzt“ blendet einen Vorschlag vier Wochen aus.
 - **Körpergewichtsübungen**: Bei Klimmzügen und Dips zählt das volle, bei Liegestützen 65 % des eingetragenen Körpergewichts mit (`src/lib/load.ts`). Ohne eingetragenes Gewicht und bei Übungen wie Crunches zählen die Wiederholungen.
 - **Warmmachen**: Vor dem ersten Arbeitssatz schlägt die App Aufwärmsätze passend zum Arbeitsgewicht vor. Muskeln, die in diesem Training schon gearbeitet haben, brauchen weniger oder keine (Regeln in `src/lib/warmup.ts`). Eigene Aufwärmsätze gehen dort auch, etwa bei Klimmzügen. Das Gewicht der Stange lässt sich je Übung umstellen (z. B. Multipresse, auch 0 kg).

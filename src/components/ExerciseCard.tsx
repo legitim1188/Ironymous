@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { addSet, deleteSet, getExerciseHistory, getLastSetsForExercise, restoreSet, setExerciseBar, setSession37 } from '../db/repo'
+import { addSet, deleteSet, getCoachBasis, getLastSetsForExercise, restoreSet, setExerciseBar, setSession37 } from '../db/repo'
 import { EXTRA_STEP, increment, suggestNext } from '../lib/coach'
 import { platesPerSide, useSettings } from '../lib/settings'
 import { tick } from '../lib/feedback'
@@ -52,11 +52,12 @@ export default function ExerciseCard({ sessionId, exerciseId, sets, target, delo
   const exercise = useLiveQuery(() => db.exercises.get(exerciseId), [exerciseId])
   const replaced = useLiveQuery(async () => (target?.replaces ? await db.exercises.get(target.replaces) : undefined), [target?.replaces])
   const last = useLiveQuery(() => getLastSetsForExercise(exerciseId, sessionId), [exerciseId, sessionId])
-  const history = useLiveQuery(() => getExerciseHistory(exerciseId, sessionId), [exerciseId, sessionId])
+  const basis = useLiveQuery(() => getCoachBasis(exerciseId, sessionId), [exerciseId, sessionId])
+  const history = basis?.history
   // Vor dem ersten Arbeitssatz von Hand eingestelltes Gewicht, danach richten sich die Aufwärmsätze
   const [chosenKg, setChosenKg] = useState<number | undefined>(undefined)
   const { weightStep } = useSettings()
-  const suggestion = history && suggestNext(history, target, exercise, { deload })
+  const suggestion = basis && suggestNext(basis.history, target, exercise, { deload, pauseDays: basis.pauseDays })
   const working = sets.filter((s) => !s.warmup)
   const timed = isTimed(exercise)
   const range = secondsRange(target)
