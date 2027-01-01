@@ -27,6 +27,7 @@ jobs:
           COACH_GATEWAY_KEY: ${{ secrets.COACH_GATEWAY_KEY || secrets.COACH_GATEWAY_KEY_IRONYMOUS }}
           COACH_MODEL: ${{ vars.COACH_MODEL || vars.COACH_MODEL_IRONYMOUS || secrets.COACH_MODEL_IRONYMOUS }}
           COACH_BUDGET_USD: ${{ vars.COACH_BUDGET_USD }}
+          SYNC_INVITE_CODE: ${{ secrets.SYNC_INVITE_CODE }}
         run: |
           cp -r server/vendor dist/api/vendor
           # Nur PHP-Quellen hochladen, alles andere spart FTP-Zeit
@@ -34,7 +35,7 @@ jobs:
           find dist/api/vendor/standard-webhooks/standard-webhooks/libraries -mindepth 1 -maxdepth 1 ! -name php -exec rm -rf {} +
           find dist/api/vendor -type f \( -name '*.md' -o -name 'phpunit*' -o -name '.php-cs-fixer*' \) -delete
           # Schlüssel nur auf dem Server, nie im Repo
-          php -r '$c = []; foreach (["anthropic_api_key" => "ANTHROPIC_API_KEY", "gateway_url" => "COACH_GATEWAY_URL", "gateway_key" => "COACH_GATEWAY_KEY", "model" => "COACH_MODEL"] as $k => $e) { $c[$k] = trim((string) getenv($e)); } $c["monthly_budget_usd"] = (float) (getenv("COACH_BUDGET_USD") ?: 5); file_put_contents("dist/api/config.local.php", "<?php\nreturn " . var_export($c, true) . ";\n");'
+          php -r '$c = []; foreach (["anthropic_api_key" => "ANTHROPIC_API_KEY", "gateway_url" => "COACH_GATEWAY_URL", "gateway_key" => "COACH_GATEWAY_KEY", "model" => "COACH_MODEL", "sync_invite_code" => "SYNC_INVITE_CODE"] as $k => $e) { $c[$k] = trim((string) getenv($e)); } $c["monthly_budget_usd"] = (float) (getenv("COACH_BUDGET_USD") ?: 5); file_put_contents("dist/api/config.local.php", "<?php\nreturn " . var_export($c, true) . ";\n");'
           echo "Dateien im Upload: $(find dist -type f | wc -l)"
       - name: Upload auf ironymous.fit-femme.eu
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0

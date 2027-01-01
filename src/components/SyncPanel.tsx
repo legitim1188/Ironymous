@@ -1,6 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
-import { generateCode } from '../sync/crypto'
-import { connect, loadConfig, saveConfig } from '../sync/sync'
+import { connect, createSync, loadConfig, saveConfig } from '../sync/sync'
 import { getStatus, requestSync, subscribe } from '../sync/manager'
 import { confirmDialog } from '../ui/overlay'
 
@@ -12,6 +11,8 @@ export default function SyncPanel() {
   const [showCode, setShowCode] = useState(false)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
+  const [invite, setInvite] = useState('')
+  const [creating, setCreating] = useState(false)
   const [copied, setCopied] = useState(false)
   const cfg = loadConfig()
 
@@ -23,19 +24,43 @@ export default function SyncPanel() {
           Die Daten werden auf dem Gerät verschlüsselt. Der Server sieht nur unlesbare Blöcke, kein Konto, kein Name.
           Wer den Code kennt, kann die Daten lesen: behandle ihn wie ein Passwort.
         </p>
-        <div className="stack">
-          <button
-            onClick={() => {
-              connect(generateCode())
-              setShowCode(true)
-            }}
-          >
-            Neuen Sync starten (auf dem ersten Gerät)
-          </button>
-        </div>
         <form
           className="row-form"
-          style={{ marginTop: '1rem' }}
+          style={{ margin: '1rem 0' }}
+          onSubmit={async (e) => {
+            e.preventDefault()
+            setError('')
+            setCreating(true)
+            try {
+              await createSync(invite)
+              setInvite('')
+              setShowCode(true)
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err))
+            } finally {
+              setCreating(false)
+            }
+          }}
+        >
+          <input
+            type="password"
+            placeholder="Einladungscode"
+            aria-label="Einladungscode"
+            value={invite}
+            autoComplete="off"
+            onChange={(e) => setInvite(e.target.value)}
+          />
+          <button type="submit" disabled={creating || !invite.trim()}>
+            {creating ? 'Wird angelegt…' : 'Neuen Sync starten'}
+          </button>
+        </form>
+        <p className="muted small">
+          Den Einladungscode brauchst du nur auf dem ersten Gerät. Läuft der Sync schon, verbinde dich hier mit dem Code
+          vom anderen Gerät:
+        </p>
+        <form
+          className="row-form"
+          style={{ margin: '1rem 0' }}
           onSubmit={(e) => {
             e.preventDefault()
             if (!connect(input)) setError('Der Code ist ungültig. Er hat 43 Zeichen.')

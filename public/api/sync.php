@@ -5,7 +5,11 @@
  * Der Server speichert ausschließlich verschlüsselte Blöcke unter einer zufälligen Tresor-ID.
  * Er kennt weder den Schlüssel noch Inhalte, Namen oder E-Mail-Adressen und protokolliert keine IP-Adressen.
  *
+ * Neue Tresore gibt es nur mit Einladungscode (SYNC_INVITE_CODE). Sonst könnte sich jeder eine Kennung
+ * anlegen und damit auch den Coach nutzen. Bestehende Tresore brauchen den Code nicht.
+ *
  * Anfrage (POST, JSON):
+ *   { "op": "create", "id": "<64 hex>", "token": "<64 hex>", "invite": "..." }   -> { "ok": true }
  *   { "op": "push", "id": "<64 hex>", "token": "<64 hex>", "blob": "<base64>" }  -> { "seq": n }
  *   { "op": "pull", "id": "<64 hex>", "token": "<64 hex>", "since": n }          -> { "items": [{ "seq": n, "blob": "..." }], "last": n }
  */
@@ -23,9 +27,11 @@ $op = (string)($req['op'] ?? '');
 $vault = checkVault($req);
 
 if ($vault === null) {
-    if ($op !== 'push') {
-        echo json_encode(['items' => [], 'last' => 0]);
-        exit;
+    if ($op !== 'create') {
+        fail(403, 'Diesen Sync gibt es auf dem Server nicht. Prüfe den Code vom anderen Gerät.');
+    }
+    if (!inviteValid((string)($req['invite'] ?? ''))) {
+        fail(403, 'Der Einladungscode stimmt nicht, oder auf dem Server ist keiner hinterlegt.');
     }
     $vault = dataDir() . '/' . $req['id'];
     if (!mkdir($vault, 0700, true) && !is_dir($vault)) {
@@ -38,6 +44,11 @@ if ($vault === null) {
     );
 }
 $logFile = $vault . '/log.jsonl';
+
+if ($op === 'create') {
+    echo json_encode(['ok' => true]);
+    exit;
+}
 
 if ($op === 'push') {
     $blob = (string)($req['blob'] ?? '');

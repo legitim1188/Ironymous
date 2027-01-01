@@ -50,6 +50,18 @@ function readRequest(int $maxBytes): array
     return $req;
 }
 
+/** Kürzere Einladungscodes wären zu leicht zu erraten und gelten als nicht gesetzt. */
+const MIN_INVITE_CHARS = 16;
+
+/** Stimmt der Einladungscode? Ist auf dem Server keiner hinterlegt, lautet die Antwort immer nein. */
+function inviteValid(string $given): bool
+{
+    $file = __DIR__ . '/config.local.php';
+    $config = is_file($file) ? (array)(require $file) : [];
+    $code = trim((string)(($config['sync_invite_code'] ?? '') ?: (getenv('SYNC_INVITE_CODE') ?: '')));
+    return strlen($code) >= MIN_INVITE_CHARS && hash_equals($code, trim($given));
+}
+
 /** Prüft Tresor-ID und Token. Gibt den Tresor-Ordner zurück oder null, wenn er noch nicht existiert. */
 function checkVault(array $req): ?string
 {
