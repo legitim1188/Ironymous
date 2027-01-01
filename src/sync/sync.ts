@@ -1,5 +1,5 @@
 import { db as defaultDb, type IronymousDB } from '../db/db'
-import { decryptJson, deriveVault, encryptJson, normalizeCode } from './crypto'
+import { decryptJson, deriveVault, encryptJson, generateCode, normalizeCode } from './crypto'
 
 /** Tabellen, die synchronisiert werden. Alle haben id, updatedAt und deleted. */
 export const SYNC_TABLES = ['exercises', 'plans', 'planDays', 'planExercises', 'sessions', 'sets', 'measurements'] as const
@@ -62,6 +62,17 @@ const httpTransport: Transport = async (body) => {
   const json = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error((json as { error?: string }).error ?? `Sync-Fehler ${res.status}`)
   return json
+}
+
+/**
+ * Legt auf dem Server einen neuen Sync an und koppelt dieses Gerät damit. Der Einladungscode wird
+ * nur dafür gebraucht und nicht gespeichert. Wirft einen Fehler, wenn der Server ablehnt.
+ */
+export async function createSync(invite: string, transport: Transport = httpTransport): Promise<void> {
+  const code = generateCode()
+  const { id, token } = await deriveVault(code)
+  await transport({ op: 'create', id, token, invite: invite.trim() })
+  connect(code)
 }
 
 /** Übernimmt fremde Datensätze, wenn sie neuer sind (Last-Write-Wins). Gibt die Anzahl der Änderungen zurück. */

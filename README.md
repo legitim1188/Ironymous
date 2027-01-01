@@ -12,6 +12,8 @@ Persönliche Krafttrainings-App: Eintragen im Gym auf dem iPhone, Dashboard und 
 
 Der Sync ist Ende-zu-Ende-verschlüsselt (AES-GCM, WebCrypto). Aus einem zufälligen Kopplungscode werden Tresor-ID, Zugangstoken und Schlüssel abgeleitet. Der PHP-Endpunkt `public/api/sync.php` speichert nur verschlüsselte Blöcke unter `api/data/<tresor-id>/` und kennt weder Code noch Inhalte. Konflikte löst die App per Last-Write-Wins über `updatedAt`.
 
+Ein neuer Sync lässt sich nur mit Einladungscode anlegen, weil die Sync-Kennung auch den KI-Coach freischaltet. Der Code ist das Repo-Secret `SYNC_INVITE_CODE` (zufällig, mindestens 16 Zeichen) und wirkt nach dem nächsten Deploy. Ohne Secret nimmt der Server keine neuen Kennungen an. Bestehende Kennungen und das Koppeln weiterer Geräte brauchen ihn nicht.
+
 ## Körperwerte
 
 Unter „Verlauf → Körper“ lassen sich Gewicht und Körperfett mit Datum eintragen, höchstens ein Eintrag pro Tag. Die Kurven stehen auf derselben Zeitachse wie das Training (Volumen, Anzahl oder Kraft einer Übung), auch im Dashboard. Die Werte laufen über den verschlüsselten Sync und gehen nicht an den KI-Coach.
@@ -21,7 +23,7 @@ Unter „Verlauf → Körper“ lassen sich Gewicht und Körperfett mit Datum ei
 ```bash
 npm install
 npm run dev      # lokaler Server
-php -S 127.0.0.1:8099 -t public   # Sync-Endpunkt lokal (wird von Vite unter /api weitergeleitet)
+SYNC_INVITE_CODE=lokaler-testcode php -S 127.0.0.1:8099 -t public   # Sync-Endpunkt lokal (wird von Vite unter /api weitergeleitet)
 npm test         # Tests (Vitest)
 npm run lint     # oxlint
 npm run build    # Produktions-Build inkl. Service Worker

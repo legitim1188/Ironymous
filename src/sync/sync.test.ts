@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { IronymousDB } from '../db/db'
 import { addSet, saveMeasurement, startSession, finishSession } from '../db/repo'
 import { decryptJson, deriveVault, encryptJson, generateCode, normalizeCode } from './crypto'
-import { syncNow, type SyncConfig } from './sync'
+import { createSync, loadConfig, saveConfig, syncNow, type SyncConfig } from './sync'
 
 /** Simuliert den PHP-Server im Speicher und merkt sich, was er zu sehen bekommt. */
 function fakeServer() {
@@ -53,6 +53,24 @@ describe('Verschlüsselung', () => {
     const b = await deriveVault(generateCode())
     const blob = await encryptJson(a.key, { x: 1 })
     await expect(decryptJson(b.key, blob)).rejects.toThrow()
+  })
+})
+
+describe('Neuen Sync anlegen', () => {
+  afterEach(() => saveConfig(null))
+
+  it('koppelt erst, wenn der Server den Einladungscode annimmt', async () => {
+    const refuse = async () => {
+      throw new Error('Der Einladungscode stimmt nicht')
+    }
+    await expect(createSync('falsch', refuse)).rejects.toThrow('Einladungscode')
+    expect(loadConfig()).toBeNull()
+
+    const seen: Record<string, unknown>[] = []
+    await createSync(' geheim ', async (body) => seen.push(body))
+    const cfg = loadConfig()!
+    expect(seen).toEqual([expect.objectContaining({ op: 'create', invite: 'geheim', id: (await deriveVault(cfg.code)).id })])
+    expect(JSON.stringify(cfg)).not.toContain('geheim')
   })
 })
 
